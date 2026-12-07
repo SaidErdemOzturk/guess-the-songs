@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { roomService } from '@/services/api/roomService';
 import { extractPlaylistId } from '@/services/api/youtubeService';
@@ -8,14 +8,19 @@ import type { Room } from '@/types/room';
 interface CreateRoomModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onRoomCreated: (room: Room) => void;
+  onRoomCreated?: (room: Room) => void;
+  initialRoom?: Room | null;
+  onRoomUpdated?: (room: Room) => void;
 }
 
 export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   isOpen,
   onClose,
   onRoomCreated,
+  initialRoom,
+  onRoomUpdated,
 }) => {
+  const isEditMode = Boolean(initialRoom);
   const { user, token } = useAuth();
   const [roomName, setRoomName] = useState('');
   const [guessTimeLimitMinutes, setGuessTimeLimitMinutes] = useState<number>(1);
@@ -26,12 +31,53 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    if (initialRoom) {
+      setRoomName(initialRoom.name || '');
+      setGuessTimeLimitMinutes(
+        initialRoom.guessTimeLimitMinutes ||
+          initialRoom.settings?.guessTimeLimitMinutes ||
+          1
+      );
+      const mode = initialRoom.settings?.gameMode === 'long' ? 'long' : 'short';
+      setGameMode(mode);
+      setSongCount(
+        mode === 'long' ? initialRoom.settings?.songCount || 10 : 10
+      );
+      if (initialRoom.settings?.playlistId || initialRoom.settings?.playlistUrl) {
+        setPlaylistSource('custom');
+        setCustomPlaylistUrl(
+          initialRoom.settings?.playlistUrl || initialRoom.settings?.playlistId || ''
+        );
+      } else if (initialRoom.settings?.region === 'global') {
+        setPlaylistSource('global');
+        setCustomPlaylistUrl('');
+      } else {
+        setPlaylistSource('tr');
+        setCustomPlaylistUrl('');
+      }
+    } else {
+      setRoomName('');
+      setGuessTimeLimitMinutes(1);
+      setGameMode('short');
+      setSongCount(10);
+      setPlaylistSource('tr');
+      setCustomPlaylistUrl('');
+    }
+  }, [isOpen, initialRoom]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !token) {
-      setError('Oda kurabilmek için giriş yapmış olmalısınız.');
+      setError(
+        isEditMode
+          ? 'Oda ayarlarını güncelleyebilmek için giriş yapmış olmalısınız.'
+          : 'Oda kurabilmek için giriş yapmış olmalısınız.'
+      );
       return;
     }
 
@@ -50,28 +96,42 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
 
     try {
       const effectiveSongCount = gameMode === 'long' ? Math.max(3, songCount) : 3;
-      const room = await roomService.createRoom(
-        {
-          name: roomName.trim() || `${user.name}'in Odası`,
+      const roomRequest = {
+        name: roomName.trim() || `${user.name}'in Odası`,
+        guessTimeLimitMinutes: Math.max(1, guessTimeLimitMinutes),
+        settings: {
+          region: (playlistSource === 'global' ? 'global' : 'tr') as 'tr' | 'global',
+          genre: 'all' as const,
+          era: 'all' as const,
           guessTimeLimitMinutes: Math.max(1, guessTimeLimitMinutes),
-          settings: {
-            region: playlistSource === 'global' ? 'global' : 'tr',
-            genre: 'all',
-            era: 'all',
-            guessTimeLimitMinutes: Math.max(1, guessTimeLimitMinutes),
-            gameMode,
-            songCount: effectiveSongCount,
-            playlistId: customPlaylistId,
-            playlistUrl: playlistSource === 'custom' ? customPlaylistUrl.trim() : undefined,
-          },
+          gameMode,
+          songCount: effectiveSongCount,
+          playlistId: customPlaylistId,
+          playlistUrl: playlistSource === 'custom' ? customPlaylistUrl.trim() : undefined,
         },
-        user,
-        token
-      );
-      onRoomCreated(room);
+      };
+
+      if (isEditMode && initialRoom) {
+        const updatedRoom = await roomService.updateRoom(
+          initialRoom.code,
+          roomRequest,
+          user,
+          token
+        );
+        onRoomUpdated?.(updatedRoom);
+      } else {
+        const room = await roomService.createRoom(roomRequest, user, token);
+        onRoomCreated?.(room);
+      }
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Oda kurulurken bir hata oluştu.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isEditMode
+            ? 'Oda güncellenirken bir hata oluştu.'
+            : 'Oda kurulurken bir hata oluştu.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -131,10 +191,13 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
             gap: '0.5rem',
           }}
         >
-          <span>🎮</span> Yeni Müzik Odası Kur
+          <span>{isEditMode ? '⚙️' : '🎮'}</span>{' '}
+          {isEditMode ? 'Oda Ayarlarını Güncelle' : 'Yeni Müzik Odası Kur'}
         </h3>
         <p style={{ fontSize: '0.8125rem', color: '#9ca3af', marginBottom: '1.25rem' }}>
-          Arkadaşlarınızı davet edin ve şarkıları ilk tahmin eden olmak için yarışın.
+          {isEditMode
+            ? 'Oda adını, oyun modunu, süreyi ve müzik havuzunu güncelleyin.'
+            : 'Arkadaşlarınızı davet edin ve şarkıları ilk tahmin eden olmak için yarışın.'}
         </p>
 
         {error && (
@@ -415,7 +478,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
           </div>
 
           <Button type="submit" variant="primary" size="md" isLoading={isSubmitting} style={{ marginTop: '0.25rem' }}>
-            Odayı Kur & Lobiye Geç
+            {isEditMode ? 'Değişiklikleri Kaydet' : 'Odayı Kur & Lobiye Geç'}
           </Button>
         </form>
       </div>

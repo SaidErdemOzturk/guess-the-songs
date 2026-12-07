@@ -4,7 +4,7 @@ import { env } from '@/config/env';
 import { storage } from '@/utils/storage';
 import { authService } from './authService';
 import type { User } from '@/types/auth';
-import type { CreateRoomRequest, Room, RoomParticipant, RoomSettings, RoomStatus } from '@/types/room';
+import type { CreateRoomRequest, Room, RoomParticipant, RoomSettings, RoomStatus, UpdateRoomRequest } from '@/types/room';
 import type { Song } from '@/types/song';
 import type { ChatMessage } from '@/types/chat';
 
@@ -1093,6 +1093,93 @@ export const roomService = {
   },
 
   /**
+   * Mevcut bir odanın tüm ayarlarını günceller (Backend POST /api/rooms/update)
+   */
+  async updateRoom(
+    roomCode: string,
+    request: UpdateRoomRequest,
+    hostUser: User,
+    token: string
+  ): Promise<Room> {
+    if (!token) {
+      throw new Error('Oda ayarlarını güncelleyebilmek için giriş yapmış olmalısınız.');
+    }
+
+    const cleanCode = roomCode.toUpperCase().trim();
+    const gameMode = request.settings?.gameMode || 'short';
+    const songCount =
+      gameMode === 'long' ? Math.max(1, request.settings?.songCount || 10) : 3;
+
+    const payload = {
+      roomCode: cleanCode,
+      hostId: hostUser.id,
+      name: request.name.trim() || `${hostUser.name}'in Odası`,
+      maxParticipants: request.maxParticipants || 8,
+      guessTimeLimitMinutes: request.guessTimeLimitMinutes || 1,
+      region: request.settings?.region || 'tr',
+      genre: request.settings?.genre || 'all',
+      era: request.settings?.era || 'all',
+      gameMode,
+      songCount,
+      playlistId: request.settings?.playlistId || undefined,
+      playlistUrl: request.settings?.playlistUrl || undefined,
+    };
+
+    try {
+      const response = await apiClient.post<Room | { success: boolean; data: Room }>(
+        ENDPOINTS.ROOMS.UPDATE,
+        payload,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const updatedRoom = normalizeRoom(response);
+      if (updatedRoom && updatedRoom.code) {
+        const rooms = this.getStoredRooms();
+        rooms[cleanCode] = updatedRoom;
+        storage.set(ROOMS_STORAGE_KEY, rooms);
+        broadcastRoomLocally(updatedRoom);
+        this.notifySubscribers(cleanCode, updatedRoom);
+        return updatedRoom;
+      }
+    } catch (err) {
+      console.warn('[roomService] Backend updateRoom failed, updating local fallback:', err);
+    }
+
+    const rooms = this.getStoredRooms();
+    const existing = rooms[cleanCode];
+    if (!existing) {
+      throw new Error('Güncellenecek oda bulunamadı.');
+    }
+
+    const fallbackUpdated: Room = {
+      ...existing,
+      name: payload.name,
+      maxParticipants: payload.maxParticipants,
+      guessTimeLimitMinutes: payload.guessTimeLimitMinutes,
+      settings: {
+        region: payload.region,
+        genre: payload.genre,
+        era: payload.era,
+        guessTimeLimitMinutes: payload.guessTimeLimitMinutes,
+        gameMode: payload.gameMode,
+        songCount: payload.songCount,
+        playlistId: payload.playlistId,
+        playlistUrl: payload.playlistUrl,
+      },
+    };
+
+    rooms[cleanCode] = fallbackUpdated;
+    storage.set(ROOMS_STORAGE_KEY, rooms);
+    broadcastRoomLocally(fallbackUpdated);
+    this.notifySubscribers(cleanCode, fallbackUpdated);
+    return fallbackUpdated;
+  },
+
+  /**
    * Oda koduna göre odayı ve katılımcılarını getirir (Backend GET /api/rooms/getbycode)
    */
   async getRoomByCode(roomCode: string): Promise<Room | null> {
@@ -1472,7 +1559,19 @@ export const roomService = {
           p.lastGuessedRound = undefined;
           p.lastGuessedSongId = undefined;
         });
-      } else if (status === 'waiting' || status === 'finished') {
+      } else if (status === 'waiting') {
+        current.currentSong = null;
+        current.currentRound = 1;
+        current.currentRoundStartedAt = undefined;
+        current.currentRoundEndsAt = undefined;
+        current.participants.forEach((p) => {
+          p.score = 0;
+          p.lastPointsEarned = undefined;
+          p.lastGuessDuration = undefined;
+          p.lastGuessedRound = undefined;
+          p.lastGuessedSongId = undefined;
+        });
+      } else if (status === 'finished') {
         current.currentSong = null;
         current.currentRound = 1;
         current.currentRoundStartedAt = undefined;

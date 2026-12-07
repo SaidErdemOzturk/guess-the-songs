@@ -50,3 +50,10 @@ export interface CreateRoomRequest {
   guessTimeLimitMinutes?: number;
   settings?: RoomSettings;
 }
+
+export interface UpdateRoomRequest {
+  name: string;
+  maxParticipants?: number;
+  guessTimeLimitMinutes?: number;
+  settings?: RoomSettings;
+}

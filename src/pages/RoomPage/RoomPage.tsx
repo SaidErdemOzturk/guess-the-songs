@@ -4,6 +4,7 @@ import { roomService } from "../../services/api/roomService";
 import type { Room } from "../../types/room";
 import { RoomLobby } from "../../features/room/components/RoomLobby/RoomLobby";
 import { RoomChat } from "../../features/room/components/RoomChat/RoomChat";
+import { CreateRoomModal } from "../../features/room/components/CreateRoomModal/CreateRoomModal";
 import styles from "./RoomPage.module.css";
 
 interface RoomPageProps {
@@ -21,6 +22,7 @@ export const RoomPage: React.FC<RoomPageProps> = ({
   const [room, setRoom] = useState<Room | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isEditRoomModalOpen, setIsEditRoomModalOpen] = useState(false);
 
   const isJoiningRef = useRef(false);
 
@@ -203,9 +205,16 @@ export const RoomPage: React.FC<RoomPageProps> = ({
           room={room}
           onStartGame={handleStartGame}
           onLeaveRoom={handleLeave}
+          onEditRoom={() => setIsEditRoomModalOpen(true)}
           onKickParticipant={handleKickParticipant}
         />
       </div>
+      <CreateRoomModal
+        isOpen={isEditRoomModalOpen}
+        onClose={() => setIsEditRoomModalOpen(false)}
+        initialRoom={room}
+        onRoomUpdated={(updatedRoom) => setRoom({ ...updatedRoom })}
+      />
       <div className={styles.roomChatArea}>
         <RoomChat
           roomCode={room.code}

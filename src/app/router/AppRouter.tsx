@@ -177,6 +177,8 @@ export const AppRouter: React.FC = () => {
       guessTimeLimitMinutes: room.guessTimeLimitMinutes || room.settings?.guessTimeLimitMinutes || 1,
       gameMode: room.settings?.gameMode || 'short',
       songCount: room.settings?.songCount || (room.settings?.gameMode === 'long' ? 10 : 3),
+      playlistId: room.settings?.playlistId,
+      playlistUrl: room.settings?.playlistUrl,
     });
     setViewMode('game');
   }, []);

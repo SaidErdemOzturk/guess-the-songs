@@ -8,6 +8,7 @@ interface RoomLobbyProps {
   room: Room;
   onStartGame: () => void;
   onLeaveRoom: () => void;
+  onEditRoom?: () => void;
   onKickParticipant?: (targetUserId: string) => Promise<void>;
 }
 
@@ -15,6 +16,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   room,
   onStartGame,
   onLeaveRoom,
+  onEditRoom,
   onKickParticipant,
 }) => {
   const { user } = useAuth();
@@ -298,6 +300,29 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                     ? "🌍 Global"
                     : "🇹🇷 Türkiye"}
               </span>
+              {isHost && onEditRoom && (
+                <button
+                  type="button"
+                  onClick={onEditRoom}
+                  title="Oda Ayarlarını Güncelle"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.3rem",
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    color: "#e0e7ff",
+                    backgroundColor: "rgba(99, 102, 241, 0.28)",
+                    border: "1px solid rgba(129, 140, 248, 0.5)",
+                    padding: "0.22rem 0.65rem",
+                    borderRadius: "9999px",
+                    cursor: "pointer",
+                  }}
+                >
+                  <i className="fa-solid fa-sliders" style={{ fontSize: "0.7rem" }} />
+                  <span>Odayı Düzenle</span>
+                </button>
+              )}
             </div>
           </div>
 

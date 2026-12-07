@@ -41,6 +41,7 @@ export const ENDPOINTS = {
     GET_ALL: '/api/rooms/getall',
     GET_BY_CODE: '/api/rooms/getbycode',
     CREATE: '/api/rooms/create',
+    UPDATE: '/api/rooms/update',
     JOIN: '/api/rooms/join',
     UPDATE_SCORE: '/api/rooms/updatescore',
     CHANGE_STATUS: '/api/rooms/changestatus',
