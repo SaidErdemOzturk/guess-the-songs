@@ -3,7 +3,7 @@ import {
   youtubeService,
   extractPlaylistId,
 } from "@/services/api/youtubeService";
-import { youtubePlayerService } from "@/services/audio/youtubePlayerService";
+import { webAudioService } from "@/services/audio/webAudioService";
 import { songService } from "@/services/api/songService";
 import type { Song as AppSong } from "@/types/song";
 import type { CreateGameSessionRequest } from "@/types/game";
@@ -163,16 +163,29 @@ export function PlaylistViewer({
     }
   };
 
-  const handlePlayPreview = async (videoId: string) => {
-    if (previewingVideoId === videoId) {
-      youtubePlayerService.stopClip();
+  const handlePlayPreview = async (song: PlaylistSong) => {
+    if (previewingVideoId === song.videoId) {
+      webAudioService.stopCurrentAudio();
       setPreviewingVideoId(null);
       return;
     }
 
     try {
-      setPreviewingVideoId(videoId);
-      await youtubePlayerService.playClip(videoId, 15, () => {
+      setPreviewingVideoId(song.videoId);
+      const previewSong: AppSong = {
+        id: song.videoId,
+        title: song.title,
+        artist: song.author,
+        year: 2024,
+        genre: "pop",
+        region: "tr",
+        difficulty: "easy",
+        difficultyRank: 1,
+        startSecond: 0,
+        duration: song.lengthSeconds || 30,
+        youtubeId: song.videoId,
+      };
+      await webAudioService.playSongClip(previewSong, 15, () => {
         setPreviewingVideoId(null);
       });
     } catch {
@@ -420,7 +433,7 @@ export function PlaylistViewer({
                 <button
                   type="button"
                   className={`${styles.previewBtn} ${isCurrentPlaying ? styles.previewPlaying : ""}`}
-                  onClick={() => handlePlayPreview(song.videoId)}
+                  onClick={() => handlePlayPreview(song)}
                   title={isCurrentPlaying ? "Durdur" : "Dinle / Önizle"}
                 >
                   <i

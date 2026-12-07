@@ -5,9 +5,15 @@ import type { EraFilter, GenreFilter, RegionFilter } from "@/types/song";
 
 interface HomePageProps {
   onStartGame: (params: CreateGameSessionRequest) => void;
+  onCreateRoomClick?: () => void;
+  onJoinRoomClick?: () => void;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ onStartGame }) => {
+export const HomePage: React.FC<HomePageProps> = ({
+  onStartGame,
+  onCreateRoomClick,
+  onJoinRoomClick,
+}) => {
   const [region, setRegion] = useState<RegionFilter>("tr");
   const [genre, setGenre] = useState<GenreFilter>("all");
   const [era, setEra] = useState<EraFilter>("all");
@@ -320,36 +326,129 @@ export const HomePage: React.FC<HomePageProps> = ({ onStartGame }) => {
       </p>
 
       {/* Başla Butonu */}
-      <button
-        onClick={handleStart}
+      <div
         style={{
-          width: "7.5rem",
-          height: "3.1rem",
-          background: "linear-gradient(135deg, #6366f1 0%, #ec4899 100%)",
-          color: "#ffffff",
-          fontWeight: 800,
-          fontSize: "1rem",
-          borderRadius: "9999px",
           display: "flex",
+          flexDirection: "column",
           alignItems: "center",
-          justifyContent: "center",
-          cursor: "pointer",
-          boxShadow: "0 4px 20px rgba(99, 102, 241, 0.45)",
-          transition: "all 200ms ease",
-        }}
-        onMouseEnter={(e) => {
-          e.currentTarget.style.transform = "translateY(-2px)";
-          e.currentTarget.style.boxShadow =
-            "0 6px 25px rgba(99, 102, 241, 0.6)";
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.transform = "translateY(0)";
-          e.currentTarget.style.boxShadow =
-            "0 4px 20px rgba(99, 102, 241, 0.45)";
+          gap: "0.75rem",
+          width: "100%",
+          maxWidth: "20rem",
         }}
       >
-        Başla
-      </button>
+        <button
+          onClick={handleStart}
+          style={{
+            width: "100%",
+            height: "3.1rem",
+            background: "linear-gradient(135deg, #6366f1 0%, #ec4899 100%)",
+            color: "#ffffff",
+            fontWeight: 800,
+            fontSize: "1rem",
+            borderRadius: "9999px",
+            border: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "0.5rem",
+            cursor: "pointer",
+            boxShadow: "0 4px 20px rgba(99, 102, 241, 0.45)",
+            transition: "all 200ms ease",
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "translateY(-2px)";
+            e.currentTarget.style.boxShadow =
+              "0 6px 25px rgba(99, 102, 241, 0.6)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "translateY(0)";
+            e.currentTarget.style.boxShadow =
+              "0 4px 20px rgba(99, 102, 241, 0.45)";
+          }}
+        >
+          <i className="fa-solid fa-play" style={{ fontSize: "0.875rem" }} />
+          <span>Başla</span>
+        </button>
+
+        {/* Odaya Katıl & Oda Kur Butonları (Giriş yapılı değilse de görünür) */}
+        <div
+          style={{
+            display: "flex",
+            gap: "0.625rem",
+            width: "100%",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onJoinRoomClick}
+            style={{
+              flex: 1,
+              height: "2.75rem",
+              backgroundColor: "rgba(31, 41, 55, 0.85)",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              color: "#e2e8f0",
+              fontWeight: 700,
+              fontSize: "0.875rem",
+              borderRadius: "9999px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "0.45rem",
+              cursor: "pointer",
+              transition: "all 180ms ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(55, 65, 81, 0.9)";
+              e.currentTarget.style.borderColor = "rgba(6, 182, 212, 0.5)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(31, 41, 55, 0.85)";
+              e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.12)";
+            }}
+          >
+            <i
+              className="fa-solid fa-right-to-bracket"
+              style={{ fontSize: "0.8125rem", color: "#22d3ee" }}
+            />
+            <span>Odaya Katıl</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onCreateRoomClick}
+            style={{
+              flex: 1,
+              height: "2.75rem",
+              backgroundColor: "rgba(31, 41, 55, 0.85)",
+              border: "1px solid rgba(255, 255, 255, 0.12)",
+              color: "#e2e8f0",
+              fontWeight: 700,
+              fontSize: "0.875rem",
+              borderRadius: "9999px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "0.45rem",
+              cursor: "pointer",
+              transition: "all 180ms ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(55, 65, 81, 0.9)";
+              e.currentTarget.style.borderColor = "rgba(129, 140, 248, 0.5)";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(31, 41, 55, 0.85)";
+              e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.12)";
+            }}
+          >
+            <i
+              className="fa-solid fa-users"
+              style={{ fontSize: "0.8125rem", color: "#818cf8" }}
+            />
+            <span>Oda Kur</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

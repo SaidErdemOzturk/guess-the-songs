@@ -7,6 +7,5 @@ export * from './api/roomService';
 export * from './api/messageService';
 export * from './api/youtubeService';
 export * from './audio/webAudioService';
-export * from './audio/youtubePlayerService';
 export * from './audio/youtubeResolver';
 

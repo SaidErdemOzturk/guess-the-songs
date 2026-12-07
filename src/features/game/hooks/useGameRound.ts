@@ -6,7 +6,6 @@ import { roomService, parseServerDateMs, isSameSong } from '@/services/api/roomS
 import { songService } from '@/services/api/songService';
 import { youtubeService } from '@/services/api/youtubeService';
 import { webAudioService } from '@/services/audio/webAudioService';
-import { youtubePlayerService } from '@/services/audio/youtubePlayerService';
 import type { CreateGameSessionRequest, GameMode, GameStage, GuessRequest, Song } from '@/types';
 import type { Room } from '@/types/room';
 
@@ -146,7 +145,7 @@ export function useGameRound(options?: UseGameRoundOptions) {
           if (s.youtubeId && excludeSet.has(String(s.youtubeId))) return false;
           if (recentlyPlayedIds.has(String(s.id))) return false;
           if (s.youtubeId && recentlyPlayedIds.has(String(s.youtubeId))) return false;
-          if (youtubePlayerService.isVideoUnplayable(s.youtubeId)) return false;
+          if (webAudioService.isVideoUnplayable(s.youtubeId)) return false;
           return true;
         });
 
@@ -155,7 +154,7 @@ export function useGameRound(options?: UseGameRoundOptions) {
           available = customList.filter((s) => {
             if (excludeSet.has(String(s.id))) return false;
             if (s.youtubeId && excludeSet.has(String(s.youtubeId))) return false;
-            if (youtubePlayerService.isVideoUnplayable(s.youtubeId)) return false;
+            if (webAudioService.isVideoUnplayable(s.youtubeId)) return false;
             return true;
           });
         }
@@ -171,7 +170,7 @@ export function useGameRound(options?: UseGameRoundOptions) {
         const playable = customList.filter(
           (s) =>
             (!excludeId || (s.id !== excludeId && s.youtubeId !== excludeId)) &&
-            !youtubePlayerService.isVideoUnplayable(s.youtubeId)
+            !webAudioService.isVideoUnplayable(s.youtubeId)
         );
         if (playable.length > 0) {
           const chosen = playable[Math.floor(Math.random() * playable.length)];
@@ -275,8 +274,12 @@ export function useGameRound(options?: UseGameRoundOptions) {
         currentSongRef.current = incoming;
         setCurrentSong(incoming);
         setSongsPool([incoming]);
-        setIsLoadingSong(false);
-        void webAudioService.preloadSong(incoming);
+        setIsLoadingSong(true);
+        void webAudioService.preloadSong(incoming).finally(() => {
+          if (currentSongRef.current?.id === incoming.id) {
+            setIsLoadingSong(false);
+          }
+        });
       }
     } else if (isHost && !currentSongRef.current && roomOption.status === 'in_game' && !isGameOver) {
       // Fail-safe: Oda sahibi oyunda ama şarkı henüz belirlenmemişse otomatik seçip odaya ayarla
@@ -288,11 +291,15 @@ export function useGameRound(options?: UseGameRoundOptions) {
           currentSongRef.current = song;
           setCurrentSong(song);
           setSongsPool([song]);
-          setIsLoadingSong(false);
+          setIsLoadingSong(true);
           if (roomCode) {
             void roomService.setCurrentSong(roomCode, song, currentStageIndex + 1);
           }
-          void webAudioService.preloadSong(song);
+          void webAudioService.preloadSong(song).finally(() => {
+            if (currentSongRef.current?.id === song.id) {
+              setIsLoadingSong(false);
+            }
+          });
         }
       });
     }
@@ -452,7 +459,7 @@ export function useGameRound(options?: UseGameRoundOptions) {
 
       // 3. İlk şarkıyı seç
       let initialSong: Song | null = null;
-      if (roomObj?.currentSong && !youtubePlayerService.isVideoUnplayable(roomObj.currentSong.youtubeId)) {
+      if (roomObj?.currentSong && !webAudioService.isVideoUnplayable(roomObj.currentSong.youtubeId)) {
         initialSong = roomObj.currentSong;
       }
 
@@ -498,7 +505,6 @@ export function useGameRound(options?: UseGameRoundOptions) {
         setSongsPool([initialSong]);
         setCurrentSong(initialSong);
         consecutiveErrorCountRef.current = 0;
-        setIsLoadingSong(false);
       } else {
         setIsLoadingSong(true);
       }
@@ -532,9 +538,8 @@ export function useGameRound(options?: UseGameRoundOptions) {
       }
 
       await gameService.createSession(params);
-      setIsLoadingSong(false);
       if (initialSong) {
-        void webAudioService.preloadSong(initialSong);
+        await webAudioService.preloadSong(initialSong);
       }
     } catch (err) {
       console.error('⚠️ [GameRound] Oyun başlatma hatası:', err);
@@ -735,8 +740,11 @@ export function useGameRound(options?: UseGameRoundOptions) {
         setRoundCountdownSeconds(limitSec);
       }
 
-      setIsLoadingSong(false);
-      void webAudioService.preloadSong(syncSong);
+      setIsLoadingSong(true);
+      await webAudioService.preloadSong(syncSong);
+      if (currentSongRef.current?.id === syncSong.id) {
+        setIsLoadingSong(false);
+      }
     });
 
     return () => {

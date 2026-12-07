@@ -4,6 +4,7 @@ import { Button, Card, Input } from "@/components/ui";
 
 interface LoginPageProps {
   pendingInviteRoomCode?: string | null;
+  pendingAction?: 'create-room' | 'join-room' | null;
   onSuccessLogin: () => void;
   onContinueAsGuest: () => void;
 }
@@ -12,6 +13,7 @@ type AuthMode = "login" | "register" | "forgot-password";
 
 export const LoginPage: React.FC<LoginPageProps> = ({
   pendingInviteRoomCode,
+  pendingAction,
   onSuccessLogin,
   onContinueAsGuest,
 }) => {
@@ -229,9 +231,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               ? "Şifremi Unuttum"
               : authMode === "register"
                 ? "Yeni Hesap Oluştur"
-                : pendingInviteRoomCode
+                : pendingInviteRoomCode || pendingAction === "join-room"
                   ? "Odaya Katılmak İçin Giriş Yap"
-                  : "Giriş Yap"}
+                  : pendingAction === "create-room"
+                    ? "Oda Kurmak İçin Giriş Yap"
+                    : "Giriş Yap"}
           </h2>
           <p
             style={{

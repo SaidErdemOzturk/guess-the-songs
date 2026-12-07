@@ -1,6 +1,6 @@
 import { youtubeService, getPlaylistIdByStage } from './youtubeService';
 import { resolveYouTubeId } from '@/services/audio/youtubeResolver';
-import { youtubePlayerService } from '@/services/audio/youtubePlayerService';
+import { webAudioService } from '@/services/audio/webAudioService';
 import { cleanTurkishText } from '@/utils/formatters';
 import { storage } from '@/utils/storage';
 import type { DifficultyLevel, Song, SongFilters, SongPoolStats } from '@/types/song';
@@ -243,7 +243,7 @@ export const songService = {
         if (s.youtubeId && excludeSet.has(String(s.youtubeId))) return false;
         if (recentlyPlayedIds.has(String(s.id))) return false;
         if (s.youtubeId && recentlyPlayedIds.has(String(s.youtubeId))) return false;
-        if (s.youtubeId && youtubePlayerService.isVideoUnplayable(s.youtubeId)) return false;
+        if (s.youtubeId && webAudioService.isVideoUnplayable(s.youtubeId)) return false;
         return true;
       });
 
@@ -252,14 +252,14 @@ export const songService = {
         pool = songs.filter((s) => {
           if (excludeSet.has(String(s.id))) return false;
           if (s.youtubeId && excludeSet.has(String(s.youtubeId))) return false;
-          if (s.youtubeId && youtubePlayerService.isVideoUnplayable(s.youtubeId)) return false;
+          if (s.youtubeId && webAudioService.isVideoUnplayable(s.youtubeId)) return false;
           return true;
         });
       }
 
       // 3. Kademe: Yalnızca telif engeli olmayan şarkılar
       if (pool.length === 0) {
-        pool = songs.filter((s) => !s.youtubeId || !youtubePlayerService.isVideoUnplayable(s.youtubeId));
+        pool = songs.filter((s) => !s.youtubeId || !webAudioService.isVideoUnplayable(s.youtubeId));
       }
       if (pool.length === 0) {
         pool = songs;
@@ -330,7 +330,7 @@ export const songService = {
       if (s.youtubeId && excludeSet.has(String(s.youtubeId))) return false;
       if (recentlyPlayedIds.has(String(s.id))) return false;
       if (s.youtubeId && recentlyPlayedIds.has(String(s.youtubeId))) return false;
-      if (s.youtubeId && youtubePlayerService.isVideoUnplayable(s.youtubeId)) return false;
+      if (s.youtubeId && webAudioService.isVideoUnplayable(s.youtubeId)) return false;
       return true;
     });
 
@@ -339,14 +339,14 @@ export const songService = {
       pool = this.combinedPool.filter((s) => {
         if (excludeSet.has(String(s.id))) return false;
         if (s.youtubeId && excludeSet.has(String(s.youtubeId))) return false;
-        if (s.youtubeId && youtubePlayerService.isVideoUnplayable(s.youtubeId)) return false;
+        if (s.youtubeId && webAudioService.isVideoUnplayable(s.youtubeId)) return false;
         return true;
       });
     }
 
     // 3. Kademe: Telif engeli olmayan şarkılar
     if (pool.length === 0) {
-      pool = this.combinedPool.filter((s) => !s.youtubeId || !youtubePlayerService.isVideoUnplayable(s.youtubeId));
+      pool = this.combinedPool.filter((s) => !s.youtubeId || !webAudioService.isVideoUnplayable(s.youtubeId));
     }
     if (pool.length === 0) {
       pool = this.combinedPool;

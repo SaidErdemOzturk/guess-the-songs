@@ -23,6 +23,11 @@ const CreateRoomModal = lazy(() =>
     default: m.CreateRoomModal,
   }))
 );
+const JoinRoomModal = lazy(() =>
+  import('@/features/room/components/JoinRoomModal/JoinRoomModal').then((m) => ({
+    default: m.JoinRoomModal,
+  }))
+);
 const PlaylistViewer = lazy(() =>
   import('@/components/PlaylistViewer').then((m) => ({ default: m.PlaylistViewer }))
 );
@@ -34,7 +39,9 @@ export const AppRouter: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('home');
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
+  const [pendingRoomAction, setPendingRoomAction] = useState<'create-room' | 'join-room' | null>(null);
   const [isCreateRoomModalOpen, setIsCreateRoomModalOpen] = useState(false);
+  const [isJoinRoomModalOpen, setIsJoinRoomModalOpen] = useState(false);
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
 
   const [sessionParams, setSessionParams] = useState<CreateGameSessionRequest>({
@@ -81,12 +88,21 @@ export const AppRouter: React.FC = () => {
     if (pendingInviteCode) {
       const code = pendingInviteCode;
       setPendingInviteCode(null);
+      setPendingRoomAction(null);
       setActiveRoomCode(code);
       setViewMode('room');
       const url = new URL(window.location.href);
       url.searchParams.set('room', code);
       url.searchParams.set('invite', 'true');
       window.history.replaceState({}, '', `${url.pathname}?${url.searchParams.toString()}`);
+    } else if (pendingRoomAction === 'create-room') {
+      setPendingRoomAction(null);
+      setViewMode('home');
+      setIsCreateRoomModalOpen(true);
+    } else if (pendingRoomAction === 'join-room') {
+      setPendingRoomAction(null);
+      setViewMode('home');
+      setIsJoinRoomModalOpen(true);
     } else {
       setViewMode('home');
     }
@@ -94,6 +110,7 @@ export const AppRouter: React.FC = () => {
 
   const handleContinueAsGuest = () => {
     setPendingInviteCode(null);
+    setPendingRoomAction(null);
     setViewMode('home');
   };
 
@@ -101,8 +118,28 @@ export const AppRouter: React.FC = () => {
     if (isAuthenticated) {
       setIsCreateRoomModalOpen(true);
     } else {
+      setPendingRoomAction('create-room');
       setViewMode('login');
     }
+  };
+
+  const handleOpenJoinRoom = () => {
+    if (isAuthenticated) {
+      setIsJoinRoomModalOpen(true);
+    } else {
+      setPendingRoomAction('join-room');
+      setViewMode('login');
+    }
+  };
+
+  const handleJoinRoomSubmit = (roomCode: string) => {
+    setIsJoinRoomModalOpen(false);
+    setActiveRoomCode(roomCode);
+    setViewMode('room');
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', roomCode);
+    url.searchParams.set('invite', 'true');
+    window.history.replaceState({}, '', `${url.pathname}?${url.searchParams.toString()}`);
   };
 
   const [activeRoom, setActiveRoom] = useState<Room | null>(null);
@@ -177,6 +214,7 @@ export const AppRouter: React.FC = () => {
         {viewMode === 'login' && (
           <LoginPage
             pendingInviteRoomCode={pendingInviteCode}
+            pendingAction={pendingRoomAction}
             onSuccessLogin={handleLoginSuccess}
             onContinueAsGuest={handleContinueAsGuest}
           />
@@ -191,7 +229,11 @@ export const AppRouter: React.FC = () => {
         )}
 
         {viewMode === 'home' && (
-          <HomePage onStartGame={handleStartGame} />
+          <HomePage
+            onStartGame={handleStartGame}
+            onCreateRoomClick={handleOpenCreateRoom}
+            onJoinRoomClick={handleOpenJoinRoom}
+          />
         )}
 
         {viewMode === 'game' && !activeRoomCode && (
@@ -218,6 +260,15 @@ export const AppRouter: React.FC = () => {
             isOpen={isCreateRoomModalOpen}
             onClose={() => setIsCreateRoomModalOpen(false)}
             onRoomCreated={handleRoomCreated}
+          />
+        )}
+
+        {/* Odaya Katılma Modalı */}
+        {isJoinRoomModalOpen && (
+          <JoinRoomModal
+            isOpen={isJoinRoomModalOpen}
+            onClose={() => setIsJoinRoomModalOpen(false)}
+            onJoinRoom={handleJoinRoomSubmit}
           />
         )}
 

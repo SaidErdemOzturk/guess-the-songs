@@ -11,6 +11,8 @@ export const ENDPOINTS = {
     RANDOM_POOL: '/api/v1/songs/random-pool',
     BY_ID: (id: number) => `/api/v1/songs/${id}`,
     POOL_STATS: '/api/v1/songs/stats',
+    STREAM: (youtubeId: string) =>
+      `/api/songs/stream/${encodeURIComponent(youtubeId)}`,
   },
 
   // Sanatçılar
