@@ -25,6 +25,20 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
   const [kickError, setKickError] = useState<string | null>(null);
   const isHost = room.hostId === user?.id;
 
+  const totalSongsCount =
+    room.totalSongsCount ||
+    room.songs?.length ||
+    (room.settings?.gameMode === "long" ? room.settings?.songCount || 10 : 3);
+  const readySongsCount =
+    room.readySongsCount ??
+    (room.songs ? room.songs.filter((s) => s.isAudioReady).length : 0);
+  const songsStatus = room.songsPreparationStatus || "preparing";
+  // İlk şarkı indirildiği anda (tüm şarkıları beklemeden) oyunu başlatabilir!
+  const canStartGame = readySongsCount >= 1;
+  const isPreparingFirstSong = !canStartGame && songsStatus !== "failed";
+  const isDownloadingRemaining =
+    canStartGame && readySongsCount < totalSongsCount && songsStatus !== "ready";
+
   const handleKick = async (targetUserId: string, targetUserName: string) => {
     if (!isHost || !user) return;
     const confirmed = window.confirm(
@@ -477,6 +491,51 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
           </div>
         </div>
 
+        {/* Şarkı Ön-Yükleme Durum Göstergesi */}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "0.65rem 1rem",
+            borderRadius: "var(--radius-sm)",
+            marginBottom: "1.25rem",
+            backgroundColor:
+              songsStatus === "failed"
+                ? "rgba(239, 68, 68, 0.12)"
+                : readySongsCount >= totalSongsCount && totalSongsCount > 0
+                  ? "rgba(16, 185, 129, 0.12)"
+                  : "rgba(99, 102, 241, 0.12)",
+            border:
+              songsStatus === "failed"
+                ? "1px solid rgba(239, 68, 68, 0.35)"
+                : readySongsCount >= totalSongsCount && totalSongsCount > 0
+                  ? "1px solid rgba(16, 185, 129, 0.35)"
+                  : "1px solid rgba(99, 102, 241, 0.3)",
+            fontSize: "0.8125rem",
+          }}
+        >
+          <span
+            style={{
+              color:
+                songsStatus === "failed"
+                  ? "#f87171"
+                  : readySongsCount >= totalSongsCount && totalSongsCount > 0
+                    ? "#34d399"
+                    : "#c7d2fe",
+              fontWeight: 600,
+            }}
+          >
+            {songsStatus === "failed"
+              ? "⚠️ Şarkılar hazırlanamadı. Oda ayarlarını kontrol edin."
+              : readySongsCount >= totalSongsCount && totalSongsCount > 0
+                ? `✅ Tüm şarkılar hazır (${readySongsCount}/${totalSongsCount})`
+                : canStartGame
+                  ? `⚡ İlk şarkı hazır, başlayabilirsiniz! Kalanlar indiriliyor (${readySongsCount}/${totalSongsCount})`
+                  : `⏳ Şarkılar arka planda indiriliyor... (${readySongsCount}/${totalSongsCount})`}
+          </span>
+        </div>
+
         {/* Butonlar */}
         <div
           style={{
@@ -494,9 +553,15 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
               variant="primary"
               size="lg"
               onClick={onStartGame}
+              isLoading={isPreparingFirstSong}
+              disabled={!canStartGame}
               style={{ flex: 1 }}
             >
-              🚀 Oyunu Başlat
+              {isPreparingFirstSong
+                ? `Şarkılar Hazırlanıyor (${readySongsCount}/${totalSongsCount})...`
+                : isDownloadingRemaining
+                  ? `🚀 Oyunu Başlat (${readySongsCount}/${totalSongsCount} hazır)`
+                  : "🚀 Oyunu Başlat"}
             </Button>
           ) : (
             <div

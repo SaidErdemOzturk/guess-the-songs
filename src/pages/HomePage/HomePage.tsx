@@ -4,13 +4,15 @@ import type { CreateGameSessionRequest, GameMode } from "@/types/game";
 import type { EraFilter, GenreFilter, RegionFilter } from "@/types/song";
 
 interface HomePageProps {
-  onStartGame: (params: CreateGameSessionRequest) => void;
+  onStartGame: (params: CreateGameSessionRequest) => void | Promise<void>;
+  isStartingGame?: boolean;
   onCreateRoomClick?: () => void;
   onJoinRoomClick?: () => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
   onStartGame,
+  isStartingGame = false,
   onCreateRoomClick,
   onJoinRoomClick,
 }) => {
@@ -338,6 +340,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       >
         <button
           onClick={handleStart}
+          disabled={isStartingGame}
           style={{
             width: "100%",
             height: "3.1rem",
@@ -351,11 +354,13 @@ export const HomePage: React.FC<HomePageProps> = ({
             alignItems: "center",
             justifyContent: "center",
             gap: "0.5rem",
-            cursor: "pointer",
+            cursor: isStartingGame ? "not-allowed" : "pointer",
+            opacity: isStartingGame ? 0.75 : 1,
             boxShadow: "0 4px 20px rgba(99, 102, 241, 0.45)",
             transition: "all 200ms ease",
           }}
           onMouseEnter={(e) => {
+            if (isStartingGame) return;
             e.currentTarget.style.transform = "translateY(-2px)";
             e.currentTarget.style.boxShadow =
               "0 6px 25px rgba(99, 102, 241, 0.6)";
@@ -366,8 +371,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               "0 4px 20px rgba(99, 102, 241, 0.45)";
           }}
         >
-          <i className="fa-solid fa-play" style={{ fontSize: "0.875rem" }} />
-          <span>Başla</span>
+          <i
+            className={isStartingGame ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-play"}
+            style={{ fontSize: "0.875rem" }}
+          />
+          <span>{isStartingGame ? "Oda Hazırlanıyor..." : "Başla"}</span>
         </button>
 
         {/* Odaya Katıl & Oda Kur Butonları (Giriş yapılı değilse de görünür) */}

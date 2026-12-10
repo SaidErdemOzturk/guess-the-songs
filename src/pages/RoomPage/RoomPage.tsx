@@ -131,13 +131,37 @@ export const RoomPage: React.FC<RoomPageProps> = ({
     };
   }, [roomCode, isAuthenticated, token, user, onStartGame]);
 
+  // Şarkılar arka planda indirilirken olası erken WebSocket paket kaçışlarına karşı durum senkronizasyonu
+  useEffect(() => {
+    if (
+      !room ||
+      room.status !== "waiting" ||
+      room.songsPreparationStatus === "ready" ||
+      room.songsPreparationStatus === "failed"
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(async () => {
+      const fresh = await roomService.getRoomByCode(room.code);
+      if (fresh) {
+        setRoom({ ...fresh });
+      }
+    }, 2000);
+
+    return () => window.clearInterval(timer);
+  }, [room?.code, room?.status, room?.songsPreparationStatus]);
+
   const handleStartGame = async () => {
     if (room) {
       const updated: Room = {
         ...room,
         status: "in_game",
         currentRound: 1,
-        currentSong: null,
+        currentSong:
+          room.songs && room.songs.length > 0
+            ? room.songs[0]
+            : room.currentSong || null,
         participants: room.participants.map((p) => ({
           ...p,
           score: 0,

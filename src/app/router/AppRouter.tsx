@@ -3,6 +3,8 @@ import { MainLayout } from '@/layouts/MainLayout';
 import { HomePage } from '@/pages/HomePage/HomePage';
 import { LoadingSpinner } from '@/components/feedback/LoadingSpinner';
 import { useAuth } from '@/features/auth/context/AuthContext';
+import { roomService } from '@/services/api/roomService';
+import type { User } from '@/types/auth';
 import type { CreateGameSessionRequest } from '@/types/game';
 import type { Room } from '@/types/room';
 
@@ -43,12 +45,15 @@ export const AppRouter: React.FC = () => {
   const [isCreateRoomModalOpen, setIsCreateRoomModalOpen] = useState(false);
   const [isJoinRoomModalOpen, setIsJoinRoomModalOpen] = useState(false);
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
+  const [isStartingSolo, setIsStartingSolo] = useState(false);
 
   const [sessionParams, setSessionParams] = useState<CreateGameSessionRequest>({
     region: 'tr',
     genre: 'all',
     era: 'all',
   });
+
+  const [activeRoom, setActiveRoom] = useState<Room | null>(null);
 
   // Sayfa ilk yüklendiğinde URL'de ?room=... davet kodu var mı kontrol et
   useEffect(() => {
@@ -68,9 +73,56 @@ export const AppRouter: React.FC = () => {
     }
   }, [isAuthenticated, token]);
 
-  const handleStartGame = (params: CreateGameSessionRequest) => {
-    setSessionParams(params);
-    setViewMode('game');
+  const handleStartGame = async (params: CreateGameSessionRequest) => {
+    if (isStartingSolo) return;
+    setIsStartingSolo(true);
+    try {
+      const soloUser: User = user || {
+        id: `guest_${Date.now()}`,
+        name: 'Misafir',
+        email: '',
+        createdAt: new Date().toISOString(),
+      };
+
+      const gameMode = params.gameMode || 'short';
+      const songCount = gameMode === 'long' ? params.songCount || 10 : 3;
+
+      const createdRoom = await roomService.createRoom(
+        {
+          name: `${soloUser.name} - Tek Oyunculu`,
+          roomType: 'single',
+          maxParticipants: 1,
+          guessTimeLimitMinutes: params.guessTimeLimitMinutes || 1,
+          settings: {
+            region: params.region || 'tr',
+            genre: params.genre || 'all',
+            era: params.era || 'all',
+            guessTimeLimitMinutes: params.guessTimeLimitMinutes || 1,
+            gameMode,
+            songCount,
+            playlistId: params.playlistId,
+            playlistUrl: params.playlistUrl,
+          },
+        },
+        soloUser,
+        token
+      );
+
+      setActiveRoom(createdRoom);
+      setActiveRoomCode(createdRoom.code);
+      setSessionParams({
+        ...params,
+        gameMode,
+        songCount,
+      });
+      setViewMode('game');
+    } catch (err) {
+      console.error('[AppRouter] Single player room creation failed:', err);
+      setSessionParams(params);
+      setViewMode('game');
+    } finally {
+      setIsStartingSolo(false);
+    }
   };
 
   const handleBackToHome = () => {
@@ -79,7 +131,9 @@ export const AppRouter: React.FC = () => {
       url.searchParams.delete('room');
       url.searchParams.delete('invite');
       window.history.replaceState({}, '', url.pathname);
+      roomService.disconnectWebSocket();
       setActiveRoomCode(null);
+      setActiveRoom(null);
     }
     setViewMode('home');
   };
@@ -142,8 +196,6 @@ export const AppRouter: React.FC = () => {
     window.history.replaceState({}, '', `${url.pathname}?${url.searchParams.toString()}`);
   };
 
-  const [activeRoom, setActiveRoom] = useState<Room | null>(null);
-
   const handleRoomCreated = (room: Room) => {
     setActiveRoom(room);
     setActiveRoomCode(room.code);
@@ -159,7 +211,10 @@ export const AppRouter: React.FC = () => {
     const cleanRoom: Room = {
       ...room,
       currentRound: 1,
-      currentSong: null,
+      currentSong:
+        room.songs && room.songs.length > 0
+          ? room.songs[0]
+          : room.currentSong || null,
       participants: (room.participants || []).map((p) => ({
         ...p,
         score: 0,
@@ -190,7 +245,7 @@ export const AppRouter: React.FC = () => {
       case 'login':
         return '34rem';
       case 'game':
-        return activeRoomCode ? '68rem' : '42rem';
+        return activeRoom?.roomType === 'single' || !activeRoomCode ? '42rem' : '68rem';
       case 'home':
       default:
         return '42rem';
@@ -233,6 +288,7 @@ export const AppRouter: React.FC = () => {
         {viewMode === 'home' && (
           <HomePage
             onStartGame={handleStartGame}
+            isStartingGame={isStartingSolo}
             onCreateRoomClick={handleOpenCreateRoom}
             onJoinRoomClick={handleOpenJoinRoom}
           />
@@ -249,10 +305,14 @@ export const AppRouter: React.FC = () => {
           <RoomGamePage
             sessionParams={sessionParams}
             roomCode={activeRoomCode}
-            currentUserId={user?.id}
+            currentUserId={user?.id || activeRoom?.hostId}
             initialRoom={activeRoom}
             onBackToHome={handleBackToHome}
-            onBackToRoom={() => setViewMode('room')}
+            onBackToRoom={
+              activeRoom?.roomType === 'single'
+                ? handleBackToHome
+                : () => setViewMode('room')
+            }
           />
         )}
 

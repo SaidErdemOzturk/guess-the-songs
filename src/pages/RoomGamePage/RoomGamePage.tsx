@@ -126,6 +126,27 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
     room,
   ]);
 
+  // Şarkılar arka planda indirilmeye devam ederken olası erken WebSocket paket kaçışlarına karşı polling
+  useEffect(() => {
+    if (
+      !roomCode ||
+      !room ||
+      room.songsPreparationStatus === "ready" ||
+      room.songsPreparationStatus === "failed"
+    ) {
+      return;
+    }
+
+    const timer = window.setInterval(async () => {
+      const fresh = await roomService.getRoomByCode(roomCode);
+      if (fresh) {
+        setRoom({ ...fresh });
+      }
+    }, 2000);
+
+    return () => window.clearInterval(timer);
+  }, [roomCode, room?.songsPreparationStatus]);
+
   const handleScoreUpdate = useCallback(() => {
     if (!roomCode) return;
     const cleanCode = roomCode.toUpperCase().trim();
@@ -203,6 +224,8 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
     }
   }, [isGameOver, handleScoreUpdate]);
 
+  const isSinglePlayer = room?.roomType === "single";
+
   const totalParticipants = room?.participants?.length || 0;
   const finishedParticipants =
     room?.participants?.filter(
@@ -210,15 +233,17 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
     ).length || 0;
 
   const allParticipantsGuessed =
-    totalParticipants > 0 && finishedParticipants >= totalParticipants;
+    isSinglePlayer || (totalParticipants > 0 && finishedParticipants >= totalParticipants);
 
-  const canSkip = isHost && allParticipantsGuessed;
+  const canSkip = isSinglePlayer ? true : isHost && allParticipantsGuessed;
 
-  const skipWaitingReason = !allParticipantsGuessed
-    ? `Diğer oyuncular tahmin yapıyor... (${finishedParticipants}/${totalParticipants})`
-    : !isHost
-      ? "Oda sahibinin sıradaki şarkıya geçmesi bekleniyor..."
-      : undefined;
+  const skipWaitingReason = isSinglePlayer
+    ? undefined
+    : !allParticipantsGuessed
+      ? `Diğer oyuncular tahmin yapıyor... (${finishedParticipants}/${totalParticipants})`
+      : !isHost
+        ? "Oda sahibinin sıradaki şarkıya geçmesi bekleniyor..."
+        : undefined;
 
   const handleKickParticipant = async (targetUserId: string) => {
     if (!roomCode || !currentUserId) return;
@@ -230,11 +255,15 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
     setRoom({ ...updated });
   };
 
-  // 'Modu değiştir' veya 'Odaya Dön' basıldığında oyunu bitirip tüm odayı lobiye döndür
+  // 'Modu değiştir' veya 'Odaya Dön' basıldığında oyunu bitirip lobiye veya ana sayfaya döndür
   const handleBackToRoomOrChangeMode = useCallback(async () => {
     if (isNavigatingBackRef.current) return;
     isNavigatingBackRef.current = true;
     webAudioService.stopCurrentAudio();
+    if (isSinglePlayer) {
+      onBackToHome();
+      return;
+    }
     if (roomCode) {
       try {
         await roomService.changeRoomStatus(roomCode, "waiting");
@@ -250,7 +279,7 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
     } else {
       onBackToHome();
     }
-  }, [roomCode, onBackToRoom, onBackToHome]);
+  }, [isSinglePlayer, roomCode, onBackToRoom, onBackToHome]);
 
   const handleNextSong = useCallback(async () => {
     setRoom((prev) =>
@@ -272,10 +301,16 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
   }, [goToNextSong]);
 
   return (
-    <div className={styles.roomGameContainer}>
+    <div
+      className={styles.roomGameContainer}
+      style={isSinglePlayer ? { justifyContent: "center" } : undefined}
+    >
       {/* Sol / Ana Oyun Bölümü */}
-      <div className={styles.gameMainArea}>
-        {/* Üst Kontrol & Aşama Barı (Canlı Geri Sayım Rozeti ile) */}
+      <div
+        className={styles.gameMainArea}
+        style={isSinglePlayer ? { maxWidth: "42rem", width: "100%" } : undefined}
+      >
+        {/* Üst Kontrol & Aşama Barı (Çok oyunculuda canlı geri sayım rozeti ile) */}
         <StageControlBar
           stages={stages}
           currentStageIndex={currentStageIndex}
@@ -290,8 +325,8 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
           score={score}
           potentialPoints={potentialPoints}
           lastEarnedPoints={lastEarnedPoints}
-          roundCountdownSeconds={roundCountdownSeconds}
-          showChangeMode={isHost}
+          roundCountdownSeconds={isSinglePlayer ? undefined : roundCountdownSeconds}
+          showChangeMode={isSinglePlayer || isHost}
           onBackHome={handleBackToRoomOrChangeMode}
         />
 
@@ -306,8 +341,8 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
           isSongRevealed={isSongRevealed}
           onNextSong={handleNextSong}
           isLastStage={currentStageIndex >= totalStages - 1}
-          isRoomMode={true}
-          isHost={isHost}
+          isRoomMode={!isSinglePlayer}
+          isHost={isSinglePlayer || isHost}
           canSkip={canSkip}
           skipWaitingReason={skipWaitingReason}
         />
@@ -348,8 +383,8 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
         </div>
       </div>
 
-      {/* Sağ Yan Panel: Canlı Skor Tablosu ve Oda Sohbeti */}
-      {room && (
+      {/* Sağ Yan Panel: Yalnızca Çok Oyunculu (multi) odalarda gösterilir */}
+      {room && !isSinglePlayer && (
         <div className={styles.sidebarArea}>
           <div className={styles.sidebarTabs}>
             <button
@@ -400,16 +435,116 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
         </div>
       )}
 
-      {/* Oyun Bittiğinde Katılımcı Puan Tablosu ve Sonuç Ekranı */}
-      {(isGameOver || room?.status === "finished") && room && (
-        <RoomGameOverModal
-          room={room}
-          currentUserId={effectiveUserId}
-          score={score}
-          onBackToRoom={handleBackToRoomOrChangeMode}
-          onBackToHome={onBackToHome}
-        />
-      )}
+      {/* Oyun Bittiğinde: Single Player ise Solo Skor Kartı, Multi ise Oda Liderlik Tablosu */}
+      {(isGameOver || room?.status === "finished") &&
+        room &&
+        (isSinglePlayer ? (
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.8)",
+              backdropFilter: "blur(12px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 1000,
+              padding: "1rem",
+            }}
+          >
+            <div
+              style={{
+                backgroundColor: "#111827",
+                border: "1px solid rgba(255, 255, 255, 0.15)",
+                borderRadius: "1.5rem",
+                padding: "2.25rem 2rem",
+                maxWidth: "28rem",
+                width: "100%",
+                textAlign: "center",
+                boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.8)",
+              }}
+            >
+              <div style={{ fontSize: "3.5rem", marginBottom: "0.5rem" }}>🏆</div>
+              <h2
+                style={{
+                  fontSize: "1.75rem",
+                  fontWeight: 800,
+                  color: "#ffffff",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                Oyun Tamamlandı!
+              </h2>
+              <p
+                style={{
+                  color: "#9ca3af",
+                  fontSize: "0.875rem",
+                  marginBottom: "1.5rem",
+                  lineHeight: 1.5,
+                }}
+              >
+                Tüm aşamaları tamamladın. Harika bir müzik kulağın var!
+              </p>
+              <div
+                style={{
+                  backgroundColor: "rgba(99, 102, 241, 0.12)",
+                  border: "1px solid rgba(99, 102, 241, 0.3)",
+                  borderRadius: "1rem",
+                  padding: "1.25rem",
+                  marginBottom: "1.75rem",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    color: "#818cf8",
+                    fontWeight: 700,
+                    display: "block",
+                    letterSpacing: "0.05em",
+                  }}
+                >
+                  TOPLAM PUAN
+                </span>
+                <span
+                  className="font-mono-num"
+                  style={{
+                    fontSize: "2.5rem",
+                    fontWeight: 900,
+                    color: "#ffffff",
+                    letterSpacing: "-0.03em",
+                  }}
+                >
+                  {score.toLocaleString()}
+                </span>
+              </div>
+              <button
+                onClick={onBackToHome}
+                style={{
+                  width: "100%",
+                  padding: "0.875rem",
+                  borderRadius: "9999px",
+                  background: "linear-gradient(135deg, #6366f1 0%, #ec4899 100%)",
+                  border: "none",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: "1rem",
+                  cursor: "pointer",
+                  boxShadow: "0 0 25px rgba(99, 102, 241, 0.5)",
+                }}
+              >
+                Ana Sayfaya Dön
+              </button>
+            </div>
+          </div>
+        ) : (
+          <RoomGameOverModal
+            room={room}
+            currentUserId={effectiveUserId}
+            score={score}
+            onBackToRoom={handleBackToRoomOrChangeMode}
+            onBackToHome={onBackToHome}
+          />
+        ))}
     </div>
   );
 };

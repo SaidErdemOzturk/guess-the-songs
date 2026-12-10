@@ -70,6 +70,17 @@ class WebAudioService {
   }
 
   private buildStreamUrl(song: Song): string | null {
+    if (song.audioUrl) {
+      if (/^https?:\/\//i.test(song.audioUrl)) {
+        return song.audioUrl;
+      }
+      if (env.apiBaseUrl) {
+        const base = env.apiBaseUrl.replace(/\/+$/, '');
+        const rel = song.audioUrl.startsWith('/') ? song.audioUrl : `/${song.audioUrl}`;
+        return `${base}${rel}`;
+      }
+      return song.audioUrl;
+    }
     const videoId = song.youtubeId || resolveYouTubeId(song);
     if (videoId && env.apiBaseUrl) {
       const base = env.apiBaseUrl.replace(/\/+$/, '');

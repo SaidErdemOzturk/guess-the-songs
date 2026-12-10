@@ -20,6 +20,9 @@ export interface Song {
   previewUrl?: string; // MP3 ses dosyası önizleme linki
   spotifyId?: string; // Spotify Parça ID (v1/tracks/{id} için)
   youtubeId?: string; // YouTube Video ID (00:00 intro oynatıcı için)
+  audioUrl?: string; // Backend tarafından önceden indirilen ses akışı URL'si (/api/songs/stream/{id})
+  isAudioReady?: boolean; // Ses dosyasının backend önbelleğinde hazır olup olmadığı
+  roundIndex?: number; // Oda içindeki raunt sırası (1..N)
   isrc?: string; // Uluslararası Benzersiz Kayıt Kodu (Birebir doğru stüdyo kaydı eşleşmesi için)
   hints?: string[]; // Oyuncuya gösterilebilecek ipuçları
   playCount?: number; // Şarkı popülerlik / dinlenme skoru

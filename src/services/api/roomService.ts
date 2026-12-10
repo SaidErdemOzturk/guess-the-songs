@@ -4,7 +4,16 @@ import { env } from '@/config/env';
 import { storage } from '@/utils/storage';
 import { authService } from './authService';
 import type { User } from '@/types/auth';
-import type { CreateRoomRequest, Room, RoomParticipant, RoomSettings, RoomStatus, UpdateRoomRequest } from '@/types/room';
+import type {
+  CreateRoomRequest,
+  Room,
+  RoomParticipant,
+  RoomSettings,
+  RoomStatus,
+  RoomType,
+  SongsPreparationStatus,
+  UpdateRoomRequest,
+} from '@/types/room';
 import type { Song } from '@/types/song';
 import type { ChatMessage } from '@/types/chat';
 
@@ -124,6 +133,22 @@ export function normalizeSong(raw: any): Song | null {
     previewUrl: raw.previewUrl || raw.PreviewUrl || undefined,
     album: raw.album || raw.Album || undefined,
     spotifyId: raw.spotifyId || raw.SpotifyId || undefined,
+    audioUrl:
+      raw.audioUrl ||
+      raw.AudioUrl ||
+      (youtubeId ? `/api/songs/stream/${encodeURIComponent(String(youtubeId))}` : undefined),
+    isAudioReady:
+      raw.isAudioReady !== undefined
+        ? Boolean(raw.isAudioReady)
+        : raw.IsAudioReady !== undefined
+          ? Boolean(raw.IsAudioReady)
+          : undefined,
+    roundIndex:
+      raw.roundIndex !== undefined
+        ? Number(raw.roundIndex)
+        : raw.RoundIndex !== undefined
+          ? Number(raw.RoundIndex)
+          : undefined,
   };
 }
 
@@ -217,22 +242,62 @@ export function normalizeRoom(data: unknown): Room | null {
     playlistUrl: rawSettings.playlistUrl || rawSettings.PlaylistUrl || undefined,
   };
 
+  const rawSongsList = raw.songs || raw.Songs;
+  const songs: Song[] = Array.isArray(rawSongsList)
+    ? rawSongsList
+        .map((item: any) => normalizeSong(item))
+        .filter((s: Song | null): s is Song => Boolean(s))
+    : [];
+
+  const currentRound = Number(raw.currentRound || raw.CurrentRound || 1);
   const rawSong = raw.currentSong || raw.CurrentSong;
-  const currentSong = rawSong ? (normalizeSong(rawSong) || rawSong) : null;
+  const derivedSong =
+    songs.length > 0
+      ? songs[Math.max(0, Math.min(songs.length - 1, currentRound - 1))]
+      : null;
+  const currentSong = derivedSong || (rawSong ? (normalizeSong(rawSong) || rawSong) : null);
+
+  const rawRoomType = String(raw.roomType || raw.RoomType || 'multi').toLowerCase();
+  const roomType: RoomType = rawRoomType === 'single' ? 'single' : 'multi';
+
+  const totalSongsCount = Number(
+    raw.totalSongsCount ??
+    raw.TotalSongsCount ??
+    (songs.length > 0 ? songs.length : settings.songCount || 3)
+  );
+  const readySongsCount = Number(
+    raw.readySongsCount ??
+    raw.ReadySongsCount ??
+    songs.filter((s) => s.isAudioReady).length
+  );
+  const rawPrepStatus = String(
+    raw.songsPreparationStatus ||
+    raw.SongsPreparationStatus ||
+    (readySongsCount >= totalSongsCount && totalSongsCount > 0
+      ? 'ready'
+      : readySongsCount > 0
+        ? 'partial'
+        : 'preparing')
+  ).toLowerCase() as SongsPreparationStatus;
 
   return {
     id: String(raw.id || raw.code || raw.Id || raw.Code),
     code: String(raw.code || raw.Code).toUpperCase().trim(),
     name: String(raw.name || raw.Name || `${raw.hostName || raw.HostName || 'Lobi'}'in Odası`),
+    roomType,
     hostId: String(raw.hostId || raw.HostId || ''),
     hostName: String(raw.hostName || raw.HostName || ''),
     status: (raw.status || raw.Status || 'waiting') as RoomStatus,
-    maxParticipants: Number(raw.maxParticipants || raw.MaxParticipants || 8),
+    maxParticipants: Number(raw.maxParticipants || raw.MaxParticipants || (roomType === 'single' ? 1 : 8)),
     guessTimeLimitMinutes: limitMinutes,
     settings,
     createdAt: raw.createdAt || raw.CreatedAt || new Date().toISOString(),
     currentSong,
-    currentRound: Number(raw.currentRound || raw.CurrentRound || 1),
+    songs,
+    readySongsCount,
+    totalSongsCount,
+    songsPreparationStatus: rawPrepStatus,
+    currentRound,
     currentRoundStartedAt: raw.currentRoundStartedAt || raw.CurrentRoundStartedAt || raw.startedAt || raw.StartedAt,
     currentRoundEndsAt: raw.currentRoundEndsAt || raw.CurrentRoundEndsAt || raw.roundEndsAt || raw.RoundEndsAt || raw.endsAt || raw.EndsAt,
     participants: uniqueParticipants,
@@ -614,7 +679,8 @@ export const roomService = {
                   (typeof statusPayload === 'object' && statusPayload?.currentRoundEndsAt) ||
                   new Date(now + baseMinutes * 60 * 1000).toISOString();
                 current.currentRound = 1;
-                current.currentSong = null;
+                current.currentSong =
+                  current.songs && current.songs.length > 0 ? current.songs[0] : current.currentSong || null;
                 current.participants.forEach((p) => {
                   p.score = 0;
                   p.lastPointsEarned = undefined;
@@ -754,6 +820,15 @@ export const roomService = {
                     (up) => (up.score || 0) === 0 && up.lastPointsEarned === undefined
                   );
 
+                const isRoundOrSongChanged =
+                  msg.type !== 'SCORE_UPDATED' &&
+                  ((updatedRoom.currentRound || 1) !== (prevRoom.currentRound || 1) ||
+                    Boolean(
+                      updatedRoom.currentSong &&
+                      prevRoom.currentSong &&
+                      !isSameSong(prevRoom.currentSong, updatedRoom.currentSong)
+                    ));
+
                 updatedRoom.participants = updatedRoom.participants.map((p) => {
                   if (isResetNewGame || isIncomingFreshRoundOne) {
                     return {
@@ -763,6 +838,15 @@ export const roomService = {
                       lastGuessDuration: undefined,
                       lastGuessedRound: undefined,
                       lastGuessedSongId: undefined,
+                    };
+                  }
+                  if (isRoundOrSongChanged) {
+                    return {
+                      ...p,
+                      lastPointsEarned: p.lastPointsEarned ?? undefined,
+                      lastGuessDuration: p.lastGuessDuration ?? undefined,
+                      lastGuessedRound: p.lastPointsEarned !== undefined && p.lastPointsEarned !== null ? updatedRoom.currentRound : undefined,
+                      lastGuessedSongId: p.lastPointsEarned !== undefined && p.lastPointsEarned !== null ? updatedRoom.currentSong?.id : undefined,
                     };
                   }
                   const prevP = prevRoom.participants.find((ep) => String(ep.user.id) === String(p.user.id));
@@ -997,20 +1081,77 @@ export const roomService = {
   },
 
   /**
+   * Odayı bir sonraki raunda geçirir (önceden indirilen oda şarkı listesindeki sonraki parça).
+   * Backend POST /api/rooms/nextround
+   */
+  async nextRound(roomCode: string, round?: number): Promise<Room | null> {
+    const cleanCode = roomCode.toUpperCase().trim();
+    const rooms = this.getStoredRooms();
+    const existing = rooms[cleanCode];
+
+    try {
+      const response = await apiClient.post<Room | { success: boolean; data: Room }>(
+        ENDPOINTS.ROOMS.NEXT_ROUND,
+        {
+          roomCode: cleanCode,
+          round,
+        }
+      );
+
+      const updatedRoom = normalizeRoom(response);
+      if (updatedRoom && updatedRoom.code) {
+        rooms[cleanCode] = updatedRoom;
+        storage.set(ROOMS_STORAGE_KEY, rooms);
+        broadcastRoomLocally(updatedRoom);
+        this.notifySubscribers(cleanCode, updatedRoom);
+        return updatedRoom;
+      }
+    } catch (err) {
+      console.warn('[roomService] Backend nextRound failed, updating local fallback:', err);
+    }
+
+    if (existing) {
+      const nextR = round && round > 0 ? round : (existing.currentRound || 1) + 1;
+      existing.currentRound = nextR;
+      existing.currentRoundStartedAt = new Date().toISOString();
+      const baseMinutes = Number(existing.guessTimeLimitMinutes || existing.settings?.guessTimeLimitMinutes || 1);
+      existing.currentRoundEndsAt = new Date(Date.now() + baseMinutes * 60 * 1000).toISOString();
+      if (existing.songs && existing.songs.length > 0) {
+        existing.currentSong = existing.songs[Math.max(0, Math.min(existing.songs.length - 1, nextR - 1))];
+      }
+      existing.participants.forEach((p) => {
+        p.lastPointsEarned = undefined;
+        p.lastGuessDuration = undefined;
+        p.lastGuessedRound = undefined;
+        p.lastGuessedSongId = undefined;
+      });
+      rooms[cleanCode] = existing;
+      storage.set(ROOMS_STORAGE_KEY, rooms);
+      broadcastRoomLocally(existing);
+      this.notifySubscribers(cleanCode, existing);
+      return existing;
+    }
+
+    return null;
+  },
+
+  /**
    * Yeni bir oyun odası kurar (Backend POST /api/rooms/create)
    */
-  async createRoom(request: CreateRoomRequest, hostUser: User, token: string): Promise<Room> {
-    if (!token) {
+  async createRoom(request: CreateRoomRequest, hostUser: User, token?: string | null): Promise<Room> {
+    const roomType: RoomType = request.roomType === 'single' ? 'single' : 'multi';
+    if (roomType === 'multi' && !token) {
       throw new Error('Oda kurabilmek için giriş yapmış olmanız (token) gerekmektedir.');
     }
 
     const payload = {
       name: request.name.trim() || `${hostUser.name}'in Odası`,
+      roomType,
       hostId: hostUser.id,
       hostName: hostUser.name,
       hostEmail: hostUser.email,
       hostAvatarUrl: hostUser.avatarUrl,
-      maxParticipants: request.maxParticipants || 8,
+      maxParticipants: roomType === 'single' ? 1 : (request.maxParticipants || 8),
       guessTimeLimitMinutes: request.guessTimeLimitMinutes || 1,
       region: request.settings?.region || 'tr',
       genre: request.settings?.genre || 'all',
@@ -1025,11 +1166,13 @@ export const roomService = {
       const response = await apiClient.post<Room | { success: boolean; data: Room }>(
         ENDPOINTS.ROOMS.CREATE,
         payload,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+        token
+          ? {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            }
+          : undefined
       );
 
       const createdRoom = normalizeRoom(response);
@@ -1056,11 +1199,16 @@ export const roomService = {
       id: `room_${Date.now()}`,
       code: roomCode,
       name: payload.name,
+      roomType,
       hostId: hostUser.id,
       hostName: hostUser.name,
-      status: 'waiting',
+      status: roomType === 'single' ? 'in_game' : 'waiting',
       maxParticipants: payload.maxParticipants,
       guessTimeLimitMinutes: payload.guessTimeLimitMinutes,
+      songs: [],
+      readySongsCount: 0,
+      totalSongsCount: payload.songCount,
+      songsPreparationStatus: 'preparing',
       settings: request.settings || {
         region: 'tr',
         genre: 'all',
@@ -1237,7 +1385,9 @@ export const roomService = {
             }
 
             const existingP = existing.participants?.find((ep) => String(ep.user.id) === String(p.user.id));
+            const isSameRound = (room.currentRound || 1) === (existing.currentRound || 1);
             const hasLocalCurrentRoundScore =
+              isSameRound &&
               existingP?.lastGuessedRound === activeRound &&
               existingP?.lastPointsEarned !== undefined &&
               existingP?.lastPointsEarned !== null;
@@ -1245,13 +1395,13 @@ export const roomService = {
               ? Math.max(p.score || 0, existingP?.score || 0)
               : (p.score ?? existingP?.score ?? 0);
 
-            // Backend'den gelen veya yerelde kaydedilmiş en güncel puanı al
+            // Backend'den gelen veya yerelde kaydedilmiş (yalnızca aynı raunda ait!) en güncel puanı al
             const earned = p.lastPointsEarned !== undefined && p.lastPointsEarned !== null
               ? p.lastPointsEarned
-              : existingP?.lastPointsEarned;
+              : (isSameRound ? existingP?.lastPointsEarned : undefined);
             const duration = p.lastGuessDuration !== undefined && p.lastGuessDuration !== null
               ? p.lastGuessDuration
-              : existingP?.lastGuessDuration;
+              : (isSameRound ? existingP?.lastGuessDuration : undefined);
 
             return {
               ...p,

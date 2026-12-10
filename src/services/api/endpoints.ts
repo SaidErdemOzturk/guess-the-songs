@@ -47,6 +47,7 @@ export const ENDPOINTS = {
     CHANGE_STATUS: '/api/rooms/changestatus',
     LEADERBOARD: '/api/rooms/leaderboard',
     SET_CURRENT_SONG: '/api/rooms/setcurrentsong',
+    NEXT_ROUND: '/api/rooms/nextround',
     GET_CURRENT_SONG: '/api/rooms/currentsong',
     KICK: '/api/rooms/kick',
   },
