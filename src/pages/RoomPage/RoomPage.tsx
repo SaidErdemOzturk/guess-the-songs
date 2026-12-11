@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../features/auth/context/AuthContext";
 import { roomService } from "../../services/api/roomService";
+import { webAudioService } from "../../services/audio/webAudioService";
 import type { Room } from "../../types/room";
 import { RoomLobby } from "../../features/room/components/RoomLobby/RoomLobby";
 import { RoomChat } from "../../features/room/components/RoomChat/RoomChat";
@@ -151,6 +152,13 @@ export const RoomPage: React.FC<RoomPageProps> = ({
 
     return () => window.clearInterval(timer);
   }, [room?.code, room?.status, room?.songsPreparationStatus]);
+
+  // Backend'de hazır olan oda şarkılarını lobi ekranındayken tarayıcı belleğine önceden çek
+  useEffect(() => {
+    if (room?.songs && room.songs.length > 0) {
+      webAudioService.prefetchSongs(room.songs);
+    }
+  }, [room?.songs, room?.readySongsCount]);
 
   const handleStartGame = async () => {
     if (room) {

@@ -261,6 +261,8 @@ export function useGameRound(options?: UseGameRoundOptions) {
     if (roomSongs.length > 0) {
       songService.registerCustomPlaylistSongs(roomSongs);
       setSongsPool(roomSongs);
+      // Backend'de hazır olan tüm oda şarkılarını arka planda tarayıcı RAM'ine önceden çek
+      webAudioService.prefetchSongs(roomSongs);
 
       // Eğer oda şarkı sayısı mevcut aşama sayısından farklıysa (ör. özel liste daha kısaysa) güncelle
       if (roomSongs.length !== gameStages.length && (roomOption.settings?.gameMode === 'long' || roomSongs.length !== 3)) {
@@ -300,18 +302,24 @@ export function useGameRound(options?: UseGameRoundOptions) {
           songService.markSongAsPlayed(incoming.id, incoming.youtubeId);
           currentSongRef.current = incoming;
           setCurrentSong(incoming);
-          setIsLoadingSong(true);
 
-          if (
-            incoming.isAudioReady ||
-            roomOption.songsPreparationStatus === 'ready' ||
-            roomOption.songsPreparationStatus === 'failed'
-          ) {
-            void webAudioService.preloadSong(incoming).finally(() => {
-              if (currentSongRef.current && isSameSong(currentSongRef.current, incoming)) {
-                setIsLoadingSong(false);
-              }
-            });
+          const isAlreadyInMemory = webAudioService.isSongCachedInMemory(incoming);
+          if (isAlreadyInMemory) {
+            setIsLoadingSong(false);
+            void webAudioService.preloadSong(incoming);
+          } else {
+            setIsLoadingSong(true);
+            if (
+              incoming.isAudioReady ||
+              roomOption.songsPreparationStatus === 'ready' ||
+              roomOption.songsPreparationStatus === 'failed'
+            ) {
+              void webAudioService.preloadSong(incoming).finally(() => {
+                if (currentSongRef.current && isSameSong(currentSongRef.current, incoming)) {
+                  setIsLoadingSong(false);
+                }
+              });
+            }
           }
         } else {
           // Aynı şarkı — backend ses indirmeyi yeni bitirdiyse hemen ön-yükle ve kilidi aç
@@ -580,8 +588,13 @@ export function useGameRound(options?: UseGameRoundOptions) {
 
       await gameService.createSession(params);
       if (initialSong && !waitingForBackendDownload) {
-        await webAudioService.preloadSong(initialSong);
-        setIsLoadingSong(false);
+        if (webAudioService.isSongCachedInMemory(initialSong)) {
+          setIsLoadingSong(false);
+          void webAudioService.preloadSong(initialSong);
+        } else {
+          await webAudioService.preloadSong(initialSong);
+          setIsLoadingSong(false);
+        }
       } else if (!waitingForBackendDownload) {
         setIsLoadingSong(false);
       }
@@ -906,7 +919,13 @@ export function useGameRound(options?: UseGameRoundOptions) {
 
     if (currentStageIndex < gameStages.length - 1) {
       const nextStage = currentStageIndex + 1;
-      setIsLoadingSong(true);
+      const expectedNextSong = roomCode ? roomOption?.songs?.[nextStage] : undefined;
+      const nextAlreadyInMemory = Boolean(
+        expectedNextSong && webAudioService.isSongCachedInMemory(expectedNextSong)
+      );
+      if (!nextAlreadyInMemory) {
+        setIsLoadingSong(true);
+      }
       try {
         let nextSong: Song | null = null;
         let waitForBackend = false;
@@ -950,8 +969,13 @@ export function useGameRound(options?: UseGameRoundOptions) {
           lastGuessedRoundRef.current = null;
 
           if (!waitForBackend) {
-            await webAudioService.preloadSong(nextSong);
-            setIsLoadingSong(false);
+            if (webAudioService.isSongCachedInMemory(nextSong)) {
+              setIsLoadingSong(false);
+              void webAudioService.preloadSong(nextSong);
+            } else {
+              await webAudioService.preloadSong(nextSong);
+              setIsLoadingSong(false);
+            }
           }
         } else {
           setIsLoadingSong(false);

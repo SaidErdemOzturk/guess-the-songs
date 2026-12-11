@@ -29,6 +29,14 @@ class WebAudioService {
   private unplayableVideoIds = new Set<string>();
   private errorListeners = new Set<(videoId: string, errorCode: number) => void>();
 
+  // Tarayıcı RAM önbelleği (songKey -> local blob: URL). Lobby/oyun sırasında önceden çekilen
+  // şarkılar Play tuşunda 0ms gecikmeyle (loading olmadan) çalınır.
+  private blobUrlCache = new Map<string, string>();
+  private inFlightPrefetches = new Map<string, Promise<string | null>>();
+  private detectedStartSeconds = new Map<string, number>();
+  private decodeAudioCtx: AudioContext | null = null;
+  private readonly maxMemoryCacheSize = 40;
+
   private emitPlaybackError(videoId: string, errorCode: number): void {
     if (videoId) {
       this.unplayableVideoIds.add(videoId);
@@ -94,6 +102,190 @@ class WebAudioService {
 
   private getSongKey(song: Song): string {
     return String(song.youtubeId || resolveYouTubeId(song) || song.previewUrl || song.id);
+  }
+
+  public isSongCachedInMemory(song?: Song | null): boolean {
+    if (!song) return false;
+    const key = this.getSongKey(song);
+    return this.blobUrlCache.has(key);
+  }
+
+  private getPlayableSrc(song: Song): string | null {
+    const key = this.getSongKey(song);
+    const cachedBlob = this.blobUrlCache.get(key);
+    if (cachedBlob) {
+      return cachedBlob;
+    }
+    return this.buildStreamUrl(song);
+  }
+
+  private getEffectiveStartSecond(song: Song): number {
+    const key = this.getSongKey(song);
+    const detected = this.detectedStartSeconds.get(key);
+    if (detected !== undefined) {
+      return Math.max(0, detected);
+    }
+    return Math.max(0, Number(song.startSecond || 0));
+  }
+
+  /**
+   * Web Audio API (decodeAudioData) ile indirilen ses kesitinin başındaki sessiz/boş kısmı
+   * milisaniye hassasiyetinde RMS enerji analiziyle tespit eder.
+   */
+  private async detectLeadingSilenceFromBlob(songKey: string, blob: Blob): Promise<number> {
+    if (this.detectedStartSeconds.has(songKey)) {
+      return this.detectedStartSeconds.get(songKey)!;
+    }
+
+    try {
+      const AudioCtx =
+        typeof window !== 'undefined'
+          ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+          : undefined;
+      if (!AudioCtx) return 0;
+
+      if (!this.decodeAudioCtx || this.decodeAudioCtx.state === 'closed') {
+        this.decodeAudioCtx = new AudioCtx();
+      }
+
+      const arrayBuffer = await blob.arrayBuffer();
+      const audioBuffer = await this.decodeAudioCtx.decodeAudioData(arrayBuffer.slice(0));
+      const sampleRate = audioBuffer.sampleRate;
+      const numChannels = audioBuffer.numberOfChannels;
+      const totalSamples = audioBuffer.length;
+
+      const maxSkipSeconds = 6.0;
+      const windowSec = 0.02; // 20ms pencereler
+      const windowSamples = Math.max(1, Math.floor(sampleRate * windowSec));
+      const maxSamplesToScan = Math.min(totalSamples, Math.floor(sampleRate * maxSkipSeconds));
+
+      const rmsThreshold = 0.015; // ~ -36 dB
+      const requiredConsecutiveWindows = 2; // 40ms sürekli ses
+      const preRollSeconds = 0.04;
+
+      const channelArrays: Float32Array[] = [];
+      for (let ch = 0; ch < numChannels; ch++) {
+        channelArrays.push(audioBuffer.getChannelData(ch));
+      }
+
+      let consecutiveActive = 0;
+      let firstActiveSample = 0;
+
+      for (let start = 0; start + windowSamples <= maxSamplesToScan; start += windowSamples) {
+        let sumSq = 0;
+        const count = windowSamples * numChannels;
+        for (let ch = 0; ch < numChannels; ch++) {
+          const data = channelArrays[ch];
+          for (let i = start; i < start + windowSamples; i++) {
+            const v = data[i];
+            sumSq += v * v;
+          }
+        }
+        const rms = Math.sqrt(sumSq / count);
+
+        if (rms >= rmsThreshold) {
+          if (consecutiveActive === 0) {
+            firstActiveSample = start;
+          }
+          consecutiveActive++;
+          if (consecutiveActive >= requiredConsecutiveWindows) {
+            const rawSec = firstActiveSample / sampleRate;
+            const adjusted = Math.max(0, rawSec - preRollSeconds);
+            const finalSec = adjusted < 0.15 ? 0 : Math.round(Math.min(adjusted, maxSkipSeconds) * 100) / 100;
+            this.detectedStartSeconds.set(songKey, finalSec);
+            if (finalSec > 0) {
+              console.log(`⏭️ [SESSİZLİK ATLANDI] ${songKey} başlangıç -> ${finalSec}s`);
+            }
+            return finalSec;
+          }
+        } else {
+          consecutiveActive = 0;
+        }
+      }
+
+      this.detectedStartSeconds.set(songKey, 0);
+      return 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * Şarkının ses dosyasını backend'den arka planda tarayıcı belleğine (Blob URL) çeker.
+   * Zaten bellekteyse anında döner; aynı şarkı için mükerrer istek atmaz.
+   */
+  public async prefetchSongToMemory(song: Song): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') return false;
+    const songKey = this.getSongKey(song);
+    if (this.blobUrlCache.has(songKey)) {
+      return true;
+    }
+
+    const existingPromise = this.inFlightPrefetches.get(songKey);
+    if (existingPromise) {
+      return Boolean(await existingPromise);
+    }
+
+    const streamUrl = this.buildStreamUrl(song);
+    if (!streamUrl) return false;
+
+    const promise = (async (): Promise<string | null> => {
+      try {
+        const res = await fetch(streamUrl, { mode: 'cors' });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        if (!blob || blob.size < 1024) return null;
+
+        // Bellek sınırını koru (en eski blob URL'leri serbest bırak)
+        if (this.blobUrlCache.size >= this.maxMemoryCacheSize) {
+          const oldestKey = this.blobUrlCache.keys().next().value;
+          if (oldestKey) {
+            const oldestUrl = this.blobUrlCache.get(oldestKey);
+            if (oldestUrl) {
+              try {
+                URL.revokeObjectURL(oldestUrl);
+              } catch {
+                // ignore
+              }
+            }
+            this.blobUrlCache.delete(oldestKey);
+          }
+        }
+
+        const blobUrl = URL.createObjectURL(blob);
+        this.blobUrlCache.set(songKey, blobUrl);
+        // Başlangıçtaki sessiz kısmı Web Audio API ile analiz et
+        await this.detectLeadingSilenceFromBlob(songKey, blob);
+        return blobUrl;
+      } catch {
+        return null;
+      } finally {
+        this.inFlightPrefetches.delete(songKey);
+      }
+    })();
+
+    this.inFlightPrefetches.set(songKey, promise);
+    const result = await promise;
+    return Boolean(result);
+  }
+
+  /**
+   * Backend'de hazır olan (isAudioReady: true) oda şarkılarını sırayla arka planda tarayıcı belleğine çeker.
+   */
+  public prefetchSongs(songs?: Song[] | null): void {
+    if (!songs || songs.length === 0) return;
+    const readySongs = songs.filter(
+      (s) => s && s.isAudioReady && !this.blobUrlCache.has(this.getSongKey(s))
+    );
+    if (readySongs.length === 0) return;
+
+    void (async () => {
+      for (const song of readySongs) {
+        if (!this.blobUrlCache.has(this.getSongKey(song))) {
+          await this.prefetchSongToMemory(song);
+        }
+      }
+    })();
   }
 
   private ensureAudioElement(): HTMLAudioElement | null {
@@ -175,7 +367,13 @@ class WebAudioService {
     const videoId = song.youtubeId || resolveYouTubeId(song);
     const songKey = this.getSongKey(song);
     const audio = this.ensureAudioElement();
-    const streamUrl = this.buildStreamUrl(song);
+
+    // Önce tarayıcı RAM önbelleğinde (Blob URL) varsa onu kullan; yoksa arka planda RAM'e çek
+    let streamUrl = this.blobUrlCache.get(songKey) || null;
+    if (!streamUrl) {
+      const prefetched = await this.prefetchSongToMemory(song);
+      streamUrl = prefetched ? (this.blobUrlCache.get(songKey) || null) : this.buildStreamUrl(song);
+    }
 
     if (!audio || !streamUrl) {
       if (videoId) {
@@ -192,7 +390,7 @@ class WebAudioService {
     this.loadedSongKey = songKey;
 
     console.log(
-      `⬇️ [AUDIO ÖN-YÜKLEME BAŞLADI] "${song.artist} - ${song.title}" | URL: ${streamUrl}`
+      `⬇️ [AUDIO ÖN-YÜKLEME BAŞLADI] "${song.artist} - ${song.title}" | Kaynak: ${streamUrl.startsWith('blob:') ? 'RAM BLOB' : streamUrl}`
     );
 
     const loaded = await new Promise<boolean>((resolve) => {
@@ -262,7 +460,7 @@ class WebAudioService {
     onProgress?: AudioProgressCallback
   ): Promise<void> {
     this.stopCurrentAudio();
-    this.clipStartSecond = Math.max(0, song.startSecond || 0);
+    this.clipStartSecond = this.getEffectiveStartSecond(song);
     this.targetDuration = Math.max(0.1, durationInSeconds);
     this.currentOnEnd = onEnd;
     this.currentOnProgress = onProgress;
@@ -271,7 +469,7 @@ class WebAudioService {
 
     const videoId = song.youtubeId || resolveYouTubeId(song);
     const audio = this.ensureAudioElement();
-    const streamUrl = this.buildStreamUrl(song);
+    const streamUrl = this.getPlayableSrc(song);
 
     if (!audio || !streamUrl) {
       this.isPlaying = false;
@@ -328,7 +526,7 @@ class WebAudioService {
     onProgress?: AudioProgressCallback
   ): Promise<void> {
     this.stopCurrentAudio();
-    this.clipStartSecond = Math.max(0, song.startSecond || 0);
+    this.clipStartSecond = this.getEffectiveStartSecond(song);
     this.targetDuration = null;
     this.currentOnEnd = undefined;
     this.currentOnProgress = onProgress;
@@ -336,7 +534,7 @@ class WebAudioService {
 
     const videoId = song.youtubeId || resolveYouTubeId(song);
     const audio = this.ensureAudioElement();
-    const streamUrl = this.buildStreamUrl(song);
+    const streamUrl = this.getPlayableSrc(song);
 
     if (!audio || !streamUrl) {
       this.isPlaying = false;
