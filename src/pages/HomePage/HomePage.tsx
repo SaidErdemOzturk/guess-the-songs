@@ -21,11 +21,14 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [era, setEra] = useState<EraFilter>("all");
   const [gameMode, setGameMode] = useState<GameMode>("short");
   const [songCount, setSongCount] = useState<number>(10);
-  const [poolCount, setPoolCount] = useState<number>(18136);
+  const [poolCount, setPoolCount] = useState<number>(200);
+  const maxSelectableSongs = Math.max(1, Math.min(poolCount, 50));
 
   useEffect(() => {
     songService.getPoolStats({ region, genre, era }).then((stats) => {
-      setPoolCount(stats.filteredCount || 18136);
+      const count = stats.filteredCount || 200;
+      setPoolCount(count);
+      setSongCount((prev) => Math.max(1, Math.min(prev, Math.min(count, 50))));
     });
   }, [region, genre, era]);
 
@@ -132,7 +135,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               fontWeight: 500,
             }}
           >
-            <option value="tr">Türkiye</option>
+            <option value="tr">Türkçe</option>
             <option value="global">Global</option>
           </select>
           <i
@@ -212,14 +215,14 @@ export const HomePage: React.FC<HomePageProps> = ({
             <input
               type="number"
               min={1}
-              max={50}
+              max={maxSelectableSongs}
               value={songCount}
               onChange={(e) => {
                 const val = parseInt(e.target.value, 10);
                 if (isNaN(val)) {
                   setSongCount(1);
                 } else {
-                  setSongCount(Math.max(1, Math.min(50, val)));
+                  setSongCount(Math.max(1, Math.min(maxSelectableSongs, val)));
                 }
               }}
               style={{

@@ -69,6 +69,11 @@ export const GamePage: React.FC<GamePageProps> = ({
           score={score}
           potentialPoints={potentialPoints}
           lastEarnedPoints={lastEarnedPoints}
+          songDifficulty={
+            sessionParams.playlistId || sessionParams.playlistUrl
+              ? undefined
+              : currentSong?.difficulty
+          }
           onBackHome={onBackToHome}
         />
 

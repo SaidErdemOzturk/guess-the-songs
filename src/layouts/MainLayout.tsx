@@ -8,6 +8,8 @@ interface MainLayoutProps {
   onLoginClick?: () => void;
   onCreateRoomClick?: () => void;
   onPlaylistViewerClick?: () => void;
+  onMyActiveRoomsClick?: () => void;
+  onMyHistoryClick?: () => void;
   maxWidth?: string;
   justifyContent?: "center" | "flex-start";
 }
@@ -18,6 +20,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   onLoginClick,
   onCreateRoomClick,
   onPlaylistViewerClick,
+  onMyActiveRoomsClick,
+  onMyHistoryClick,
   maxWidth = "42rem",
   justifyContent = "flex-start",
 }) => {
@@ -75,6 +79,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         onLoginClick={onLoginClick}
         onCreateRoomClick={onCreateRoomClick}
         onPlaylistViewerClick={onPlaylistViewerClick}
+        onMyActiveRoomsClick={onMyActiveRoomsClick}
+        onMyHistoryClick={onMyHistoryClick}
       />
 
       <div

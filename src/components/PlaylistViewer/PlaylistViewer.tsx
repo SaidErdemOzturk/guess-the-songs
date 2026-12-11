@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   youtubeService,
   extractPlaylistId,
+  isSpotifyPlaylistUrl,
 } from "@/services/api/youtubeService";
 import { webAudioService } from "@/services/audio/webAudioService";
 import { songService } from "@/services/api/songService";
@@ -14,18 +15,22 @@ export interface PlaylistSong {
   videoId: string;
   author: string;
   lengthSeconds: number;
+  coverUrl?: string;
+  spotifyId?: string;
 }
 
 export type GameModeOption = "short" | "long-10" | "long-all" | "custom";
 
 interface PlaylistViewerProps {
   onClose?: () => void;
-  onStartGame?: (params: CreateGameSessionRequest) => void;
+  onStartGame?: (params: CreateGameSessionRequest) => void | Promise<void>;
+  isStartingGame?: boolean;
 }
 
 export function PlaylistViewer({
   onClose,
   onStartGame,
+  isStartingGame = false,
 }: PlaylistViewerProps) {
   const [playlistId, setPlaylistId] = useState("");
   const [songs, setSongs] = useState<PlaylistSong[]>([]);
@@ -67,8 +72,11 @@ export function PlaylistViewer({
         difficultyRank: 1,
         startSecond: 0,
         duration: s.lengthSeconds || 30,
-        coverUrl: `https://img.youtube.com/vi/${s.videoId}/hqdefault.jpg`,
-        youtubeId: s.videoId,
+        coverUrl:
+          s.coverUrl ||
+          (s.videoId ? `https://img.youtube.com/vi/${s.videoId}/hqdefault.jpg` : undefined),
+        youtubeId: s.videoId || undefined,
+        spotifyId: s.spotifyId,
       };
     });
   };
@@ -103,6 +111,34 @@ export function PlaylistViewer({
     }
 
     try {
+      // Spotify çalma listesi ise doğrudan backend /api/songs/spotify-playlist üzerinden çek
+      if (isSpotifyPlaylistUrl(cleanId) || isSpotifyPlaylistUrl(rawId)) {
+        const spotifySongs = await youtubeService.getPlaylistSongs(rawId, {
+          limit: 100,
+          region: "tr",
+        });
+
+        if (!spotifySongs || spotifySongs.length === 0) {
+          throw new Error(
+            "Spotify çalma listesi bulunamadı veya herkese açık değil.",
+          );
+        }
+
+        const fetchedSongs: PlaylistSong[] = spotifySongs.map((s) => ({
+          title: s.title || "Bilinmeyen Parça",
+          videoId: s.youtubeId || "",
+          author: s.artist || "Sanatçı",
+          lengthSeconds: s.duration || 0,
+          coverUrl: s.coverUrl,
+          spotifyId: s.spotifyId,
+        }));
+
+        setSongs(fetchedSongs);
+        songService.registerCustomPlaylistSongs(spotifySongs);
+        setCustomSongCount(Math.min(5, fetchedSongs.length));
+        return;
+      }
+
       // inv.nadeko.net veya yedek CORS açık public instance'lar
       const instances = [
         "https://inv.nadeko.net",
@@ -218,6 +254,7 @@ export function PlaylistViewer({
       gameMode: isShort ? "short" : "long",
       songCount: count,
       playlistId: cleanId,
+      playlistUrl: isSpotifyPlaylistUrl(playlistId) ? playlistId.trim() : undefined,
       customSongs: mappedSongs,
     };
 
@@ -242,10 +279,10 @@ export function PlaylistViewer({
       <div className={styles.headerRow}>
         <div>
           <h2 className={styles.title}>
-            <span className={styles.icon}>🎵</span> YouTube Çalma Listesi Çekici
+            <span className={styles.icon}>🎵</span> Çalma Listesi Çekici
           </h2>
           <p className={styles.subtitle}>
-            Çalma listenizi getirin, parçaları tahmin havuzuna dahil edin ve doğrudan bu listeyle oyuna başlayın!
+            YouTube veya Spotify çalma listenizi getirin, parçaları tahmin havuzuna dahil edin ve doğrudan bu listeyle oyuna başlayın!
           </p>
         </div>
         {onClose && (
@@ -259,7 +296,7 @@ export function PlaylistViewer({
       <div className={styles.inputGroup}>
         <input
           type="text"
-          placeholder="Playlist ID veya URL (örn: PL... veya https://...)"
+          placeholder="YouTube veya Spotify Playlist URL / ID (örn: open.spotify.com/playlist/... veya PL...)"
           value={playlistId}
           onChange={(e) => setPlaylistId(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && fetchPlaylist()}
@@ -400,9 +437,19 @@ export function PlaylistViewer({
               type="button"
               className={styles.startGameBtn}
               onClick={handleStartGame}
+              disabled={isStartingGame}
+              style={isStartingGame ? { opacity: 0.75, cursor: "not-allowed" } : undefined}
             >
-              <i className="fa-solid fa-play" />
-              <span>Oyunu Başlat ({getEffectiveSongCount()} Şarkı)</span>
+              <i
+                className={
+                  isStartingGame ? "fa-solid fa-spinner fa-spin" : "fa-solid fa-play"
+                }
+              />
+              <span>
+                {isStartingGame
+                  ? "Oda Hazırlanıyor..."
+                  : `Oyunu Başlat (${getEffectiveSongCount()} Şarkı)`}
+              </span>
             </button>
           </div>
         </div>
@@ -425,21 +472,28 @@ export function PlaylistViewer({
             <li key={`${song.videoId}-${index}`} className={styles.songItem}>
               <div className={styles.thumbnailWrapper}>
                 <img
-                  src={`https://img.youtube.com/vi/${song.videoId}/hqdefault.jpg`}
+                  src={
+                    song.coverUrl ||
+                    (song.videoId
+                      ? `https://img.youtube.com/vi/${song.videoId}/hqdefault.jpg`
+                      : "")
+                  }
                   alt={song.title}
                   className={styles.thumbnail}
                   loading="lazy"
                 />
-                <button
-                  type="button"
-                  className={`${styles.previewBtn} ${isCurrentPlaying ? styles.previewPlaying : ""}`}
-                  onClick={() => handlePlayPreview(song)}
-                  title={isCurrentPlaying ? "Durdur" : "Dinle / Önizle"}
-                >
-                  <i
-                    className={`fa-solid ${isCurrentPlaying ? "fa-stop" : "fa-play"}`}
-                  />
-                </button>
+                {song.videoId && (
+                  <button
+                    type="button"
+                    className={`${styles.previewBtn} ${isCurrentPlaying ? styles.previewPlaying : ""}`}
+                    onClick={() => handlePlayPreview(song)}
+                    title={isCurrentPlaying ? "Durdur" : "Dinle / Önizle"}
+                  >
+                    <i
+                      className={`fa-solid ${isCurrentPlaying ? "fa-stop" : "fa-play"}`}
+                    />
+                  </button>
+                )}
               </div>
 
               <div className={styles.songInfo}>
@@ -450,14 +504,25 @@ export function PlaylistViewer({
                     <i className="fa-regular fa-clock" />{" "}
                     {formatDuration(song.lengthSeconds)}
                   </span>
-                  <a
-                    href={`https://www.youtube.com/watch?v=${song.videoId}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.youtubeLink}
-                  >
-                    <i className="fa-brands fa-youtube" /> Dinle (YouTube)
-                  </a>
+                  {song.videoId ? (
+                    <a
+                      href={`https://www.youtube.com/watch?v=${song.videoId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.youtubeLink}
+                    >
+                      <i className="fa-brands fa-youtube" /> Dinle (YouTube)
+                    </a>
+                  ) : song.spotifyId ? (
+                    <a
+                      href={`https://open.spotify.com/track/${song.spotifyId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.youtubeLink}
+                    >
+                      <i className="fa-brands fa-spotify" /> Spotify
+                    </a>
+                  ) : null}
                 </div>
               </div>
             </li>

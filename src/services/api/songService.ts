@@ -8,6 +8,21 @@ import type { DifficultyLevel, Song, SongFilters, SongPoolStats } from '@/types/
 const RECENTLY_PLAYED_KEY = 'gts_recently_played_song_ids';
 const MAX_RECENTLY_PLAYED = 40;
 
+function normalizeArtistForKey(artist: string): string {
+  return cleanTurkishText(
+    (artist || '')
+      .replace(/\s*-\s*topic$/i, '')
+      .replace(/\s*-\s*official(\s+channel)?$/i, '')
+      .replace(/\s+official(\s+channel)?$/i, '')
+      .replace(/vevo$/i, '')
+      .trim()
+  );
+}
+
+function buildSongDedupeKey(song: Pick<Song, 'artist' | 'title'>): string {
+  return `${normalizeArtistForKey(song.artist)}|${cleanTurkishText(song.title)}`;
+}
+
 /**
  * Şarkı Servisi (Song Service)
  * Şarkı havuzu, aşama seçimi ve tahmin aramasını doğrudan YouTube çalma listeleri üzerinden yönetir.
@@ -64,12 +79,19 @@ export const songService = {
         this.stagePlaylists[idx] = results[i] || [];
       });
 
-      // Bütün playlistleri birleştir ve mükerrerleri ayıkla (varsa önceden eklenen parçaları da koru)
+      // Bütün playlistleri birleştir ve mükerrerleri sanatçı+şarkı adına göre ayıkla
       const allSongs = [...this.combinedPool, ...results.flat()];
       const map = new Map<string, Song>();
       for (const song of allSongs) {
-        const key = song.youtubeId || `${song.artist.toLowerCase()} - ${song.title.toLowerCase()}`;
-        if (!map.has(key)) {
+        const key = buildSongDedupeKey(song);
+        const existing = map.get(key);
+        const isCleanArtist = !/\s*-\s*topic$/i.test(song.artist || '');
+        const existingHasTopic = existing ? /\s*-\s*topic$/i.test(existing.artist || '') : false;
+        if (
+          !existing ||
+          (existingHasTopic && isCleanArtist) ||
+          (song.youtubeId && !existing.youtubeId)
+        ) {
           map.set(key, song);
         }
       }
@@ -97,12 +119,19 @@ export const songService = {
     if (!newSongs || newSongs.length === 0) return;
     const map = new Map<string, Song>();
     for (const song of this.combinedPool) {
-      const key = song.youtubeId || `${song.artist.toLowerCase()} - ${song.title.toLowerCase()}`;
+      const key = buildSongDedupeKey(song);
       map.set(key, song);
     }
     for (const song of newSongs) {
-      const key = song.youtubeId || `${song.artist.toLowerCase()} - ${song.title.toLowerCase()}`;
-      if (!map.has(key)) {
+      const key = buildSongDedupeKey(song);
+      const existing = map.get(key);
+      const isCleanArtist = !/\s*-\s*topic$/i.test(song.artist || '');
+      const existingHasTopic = existing ? /\s*-\s*topic$/i.test(existing.artist || '') : false;
+      if (
+        !existing ||
+        (existingHasTopic && isCleanArtist) ||
+        (song.youtubeId && !existing.youtubeId)
+      ) {
         map.set(key, song);
       }
     }
@@ -156,16 +185,23 @@ export const songService = {
     const normalizedQuery = cleanTurkishText(trimmed);
     const queryWords = normalizedQuery.split(/\s+/).filter(Boolean);
 
-    const matched = sourcePool.filter((song) => {
+    const seen = new Set<string>();
+    const matched: Song[] = [];
+    for (const song of sourcePool) {
       const normTitle = cleanTurkishText(song.title);
       const normArtist = cleanTurkishText(song.artist);
       const combined = `${normArtist} ${normTitle}`;
 
-      // Kullanıcının yazdığı her kelime ya parça adında ya da sanatçıda geçmeli
-      return queryWords.every((word) => combined.includes(word));
-    });
+      if (!queryWords.every((word) => combined.includes(word))) continue;
 
-    return matched.slice(0, 15);
+      const dedupeKey = buildSongDedupeKey(song);
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      matched.push(song);
+      if (matched.length >= 15) break;
+    }
+
+    return matched;
   },
 
   /**

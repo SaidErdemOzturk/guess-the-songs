@@ -20,9 +20,9 @@ export const YouTubeEmbed: React.FC<YouTubeEmbedProps> = ({
     return null;
   }
 
-  // Temiz video ID ve embed URL
+  // Temiz video ID ve embed URL (referrerPolicy ile YouTube Error 153 engellenir)
   const cleanId = youtubeId.trim();
-  const embedUrl = `https://www.youtube.com/embed/${cleanId}?autoplay=${autoplay ? 1 : 0}&enablejsapi=1&rel=0&modestbranding=1&playsinline=1`;
+  const embedUrl = `https://www.youtube.com/embed/${cleanId}?autoplay=${autoplay ? 1 : 0}&rel=0&playsinline=1`;
   const watchUrl = `https://www.youtube.com/watch?v=${cleanId}`;
 
   return (
@@ -55,6 +55,7 @@ export const YouTubeEmbed: React.FC<YouTubeEmbedProps> = ({
           className={styles.iframe}
           src={embedUrl}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          referrerPolicy="strict-origin-when-cross-origin"
           allowFullScreen
           loading="lazy"
           title={songTitle}

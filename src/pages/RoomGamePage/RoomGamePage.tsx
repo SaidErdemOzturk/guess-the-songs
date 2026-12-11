@@ -325,6 +325,14 @@ export const RoomGamePage: React.FC<RoomGamePageProps> = ({
           score={score}
           potentialPoints={potentialPoints}
           lastEarnedPoints={lastEarnedPoints}
+          songDifficulty={
+            room?.settings?.playlistId ||
+            room?.settings?.playlistUrl ||
+            sessionParams.playlistId ||
+            sessionParams.playlistUrl
+              ? undefined
+              : currentSong?.difficulty
+          }
           roundCountdownSeconds={isSinglePlayer ? undefined : roundCountdownSeconds}
           showChangeMode={isSinglePlayer || isHost}
           onBackHome={handleBackToRoomOrChangeMode}

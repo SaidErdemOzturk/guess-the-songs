@@ -1,5 +1,20 @@
 import type { Song, DifficultyLevel } from '@/types/song';
 import { resolveYouTubeId } from '@/services/audio/youtubeResolver';
+import { apiClient } from './client';
+import { ENDPOINTS } from './endpoints';
+
+const SPOTIFY_PLAYLIST_REGEX =
+  /(?:open\.spotify\.com\/(?:intl-[a-z]{2}\/)?playlist\/|spotify:playlist:|spotify:)([a-zA-Z0-9]{15,32})/i;
+
+export function isSpotifyPlaylistUrl(urlOrId: string): boolean {
+  return Boolean(urlOrId && SPOTIFY_PLAYLIST_REGEX.test(urlOrId.trim()));
+}
+
+export function extractSpotifyPlaylistId(urlOrId: string): string | null {
+  if (!urlOrId) return null;
+  const match = urlOrId.trim().match(SPOTIFY_PLAYLIST_REGEX);
+  return match ? match[1] : null;
+}
 
 /**
  * YouTube Music & Video Çalma Listesi Konfigürasyonu
@@ -29,6 +44,10 @@ export const YOUTUBE_CURATED_PLAYLISTS = {
 export function extractPlaylistId(urlOrId: string): string {
   if (!urlOrId) return '';
   let cleanId = urlOrId.trim();
+  const spotifyId = extractSpotifyPlaylistId(cleanId);
+  if (spotifyId) {
+    return `spotify:${spotifyId}`;
+  }
   if (cleanId.includes('list=')) {
     cleanId = cleanId.split('list=')[1].split('&')[0];
   }
@@ -190,9 +209,10 @@ class YouTubeService {
             title = parts.slice(1).join(' - ').trim();
           }
 
-          // "(Official Video)", "[Official Audio]", "(Klip)" vb. takıları temizle
+          // "(Official Video)", "[Official Audio]", "(Klip)" vb. takıları ve "- Topic" kanal ekini temizle
           title = title.replace(/\s*[([].*?(official|video|klip|audio|lyrics|hd|4k|remaster|visualizer).*?[)\]]/gi, '').trim();
           title = title.replace(/\s*\|\s*.*$/i, '').trim();
+          artist = artist.replace(/\s*-\s*topic$/i, '').trim();
 
           let coverUrl = `https://img.youtube.com/vi/${item.videoId}/hqdefault.jpg`;
           if (Array.isArray(item.videoThumbnails) && item.videoThumbnails.length > 0) {
@@ -255,6 +275,25 @@ class YouTubeService {
 
     const fetchPromise = (async (): Promise<Song[]> => {
       let loadedSongs: Song[] = [];
+
+      // 0. Spotify çalma listesi ise backend /api/songs/spotify-playlist üzerinden çek
+      if (isSpotifyPlaylistUrl(playlistId)) {
+        try {
+          const res = await apiClient.get<{ success?: boolean; data?: Song[] } | Song[]>(
+            ENDPOINTS.SONGS.SPOTIFY_PLAYLIST(playlistId, region)
+          );
+          const list = Array.isArray(res) ? res : (res?.data || []);
+          if (Array.isArray(list) && list.length > 0) {
+            loadedSongs = list.slice(0, limit);
+            this.playlistCache.set(playlistId, { songs: loadedSongs, timestamp: Date.now() });
+            this.registerKnownSongs(loadedSongs);
+            return loadedSongs;
+          }
+        } catch (err) {
+          console.warn('⚠️ [YouTubeService] Spotify playlist çekilemedi:', err);
+        }
+        return [];
+      }
 
       // 1. YouTube Data API v3 (Eğer API key tanımlıysa)
       if (this.apiKey) {

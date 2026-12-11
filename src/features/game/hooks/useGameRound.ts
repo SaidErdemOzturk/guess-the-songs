@@ -390,7 +390,12 @@ export function useGameRound(options?: UseGameRoundOptions) {
           (lastGuessedRoundRef.current === currentActiveRound) ||
           (currentSong && String(lastGuessedSongIdRef.current) === String(currentSong.id));
 
-        if (currentActiveRound === 1 && !hasGuessedCurrent) {
+        if (
+          !isGameOver &&
+          roomOption.status !== 'finished' &&
+          currentActiveRound === 1 &&
+          !hasGuessedCurrent
+        ) {
           setScore(0);
         } else if (participant.score !== undefined && participant.score > 0) {
           setScore((prev) => Math.max(prev, participant.score));

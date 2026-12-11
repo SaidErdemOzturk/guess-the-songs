@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { roomService } from '@/services/api/roomService';
-import { extractPlaylistId } from '@/services/api/youtubeService';
+import { extractPlaylistId, youtubeService } from '@/services/api/youtubeService';
 import { Button, Input } from '@/components/ui';
 import type { Room } from '@/types/room';
 
@@ -28,8 +28,63 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
   const [songCount, setSongCount] = useState<number>(10);
   const [playlistSource, setPlaylistSource] = useState<'tr' | 'global' | 'custom'>('tr');
   const [customPlaylistUrl, setCustomPlaylistUrl] = useState('');
+  const [customPlaylistLength, setCustomPlaylistLength] = useState<number | null>(null);
+  const [isCheckingPlaylist, setIsCheckingPlaylist] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const maxAllowedSongs =
+    playlistSource === 'custom' && customPlaylistLength && customPlaylistLength > 0
+      ? customPlaylistLength
+      : 50;
+
+  // Özel çalma listesi girildiğinde listedeki toplam şarkı sayısını otomatik kontrol et ve üst sınırı buna göre belirle
+  useEffect(() => {
+    if (!isOpen || playlistSource !== 'custom') {
+      setCustomPlaylistLength(null);
+      setIsCheckingPlaylist(false);
+      return;
+    }
+
+    const trimmed = customPlaylistUrl.trim();
+    const cleaned = extractPlaylistId(trimmed);
+    if (!cleaned || cleaned.length < 6) {
+      setCustomPlaylistLength(null);
+      setIsCheckingPlaylist(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsCheckingPlaylist(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await youtubeService.getPlaylistSongs(trimmed, {
+          limit: 100,
+          region: 'tr',
+        });
+        if (!cancelled) {
+          const len = list.length > 0 ? list.length : null;
+          setCustomPlaylistLength(len);
+          if (len && len > 0) {
+            setSongCount((prev) => Math.max(1, Math.min(prev, len)));
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setCustomPlaylistLength(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsCheckingPlaylist(false);
+        }
+      }
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, playlistSource, customPlaylistUrl]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -85,7 +140,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
     if (playlistSource === 'custom') {
       const cleaned = extractPlaylistId(customPlaylistUrl.trim());
       if (!cleaned) {
-        setError('Lütfen geçerli bir YouTube çalma listesi linki veya ID girin.');
+        setError('Lütfen geçerli bir YouTube veya Spotify çalma listesi linki girin.');
         return;
       }
       customPlaylistId = cleaned;
@@ -95,7 +150,10 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
     setError(null);
 
     try {
-      const effectiveSongCount = gameMode === 'long' ? Math.max(3, songCount) : 3;
+      const effectiveSongCount =
+        gameMode === 'long'
+          ? Math.max(1, Math.min(songCount, maxAllowedSongs))
+          : Math.min(3, maxAllowedSongs);
       const roomRequest = {
         name: roomName.trim() || `${user.name}'in Odası`,
         guessTimeLimitMinutes: Math.max(1, guessTimeLimitMinutes),
@@ -305,17 +363,19 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                     marginBottom: '0.375rem',
                   }}
                 >
-                  <span>Şarkı Sayısı:</span>
+                  <span>Şarkı Sayısı (Maks: {maxAllowedSongs}):</span>
                   <span style={{ color: '#a5b4fc', fontWeight: 700 }}>{songCount} Şarkı Sonra Biter</span>
                 </div>
-                <div style={{ display: 'flex', gap: '0.375rem' }}>
+                <div style={{ display: 'flex', gap: '0.375rem', alignItems: 'center' }}>
                   {presetSongCounts.map((count) => {
+                    const isDisabled = count > maxAllowedSongs;
                     const isSelected = songCount === count;
                     return (
                       <button
                         key={count}
                         type="button"
-                        onClick={() => setSongCount(count)}
+                        disabled={isDisabled}
+                        onClick={() => setSongCount(Math.min(count, maxAllowedSongs))}
                         style={{
                           flex: 1,
                           padding: '0.35rem 0.25rem',
@@ -325,7 +385,8 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                           backgroundColor: isSelected ? 'rgba(99, 102, 241, 0.4)' : 'rgba(17, 24, 39, 0.8)',
                           border: isSelected ? '1px solid #818cf8' : '1px solid rgba(255, 255, 255, 0.1)',
                           color: isSelected ? '#ffffff' : '#9ca3af',
-                          cursor: 'pointer',
+                          opacity: isDisabled ? 0.35 : 1,
+                          cursor: isDisabled ? 'not-allowed' : 'pointer',
                           transition: 'all 150ms ease',
                         }}
                       >
@@ -333,6 +394,33 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                       </button>
                     );
                   })}
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxAllowedSongs}
+                    value={songCount}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (Number.isNaN(val)) {
+                        setSongCount(1);
+                      } else {
+                        setSongCount(Math.max(1, Math.min(maxAllowedSongs, val)));
+                      }
+                    }}
+                    title={`1 ile ${maxAllowedSongs} arasında şarkı sayısı girin`}
+                    style={{
+                      width: '3.6rem',
+                      backgroundColor: 'rgba(17, 24, 39, 0.9)',
+                      color: '#ffffff',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      textAlign: 'center',
+                      padding: '0.35rem 0.25rem',
+                      borderRadius: '0.5rem',
+                      border: '1px solid rgba(129, 140, 248, 0.6)',
+                      outline: 'none',
+                    }}
+                  />
                 </div>
               </div>
             )}
@@ -423,7 +511,7 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
                   transition: 'all 150ms ease',
                 }}
               >
-                🇹🇷 Türkiye
+                🇹🇷 Türkçe
               </button>
               <button
                 type="button"
@@ -466,12 +554,16 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({
             {playlistSource === 'custom' && (
               <div style={{ marginTop: '0.5rem' }}>
                 <Input
-                  placeholder="YouTube Playlist URL veya ID (örn: PL...)"
+                  placeholder="YouTube veya Spotify Playlist URL (örn: open.spotify.com/playlist/...)"
                   value={customPlaylistUrl}
                   onChange={(e) => setCustomPlaylistUrl(e.target.value)}
                 />
                 <p style={{ fontSize: '0.6875rem', color: '#818cf8', marginTop: '0.25rem', marginBottom: 0 }}>
-                  ⚡ Tokensiz Invidious API ile taranır. Telif kısıtlamalı parçalar otomatik atlanır.
+                  {isCheckingPlaylist
+                    ? '⏳ Liste uzunluğu kontrol ediliyor...'
+                    : customPlaylistLength
+                      ? `✅ Listede ${customPlaylistLength} şarkı bulundu (en fazla ${customPlaylistLength} şarkı seçilebilir).`
+                      : "⚡ YouTube ve Spotify çalma listeleri desteklenir. Şarkılar backend'de otomatik eşleştirilip indirilir."}
                 </p>
               </div>
             )}

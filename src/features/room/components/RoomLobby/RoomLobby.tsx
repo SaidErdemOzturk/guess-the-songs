@@ -312,7 +312,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
                   ? "🔗 Özel Liste"
                   : room.settings?.region === "global"
                     ? "🌍 Global"
-                    : "🇹🇷 Türkiye"}
+                    : "🇹🇷 Türkçe"}
               </span>
               {isHost && onEditRoom && (
                 <button
@@ -558,7 +558,7 @@ export const RoomLobby: React.FC<RoomLobbyProps> = ({
               style={{ flex: 1 }}
             >
               {isPreparingFirstSong
-                ? `Şarkılar Hazırlanıyor (${readySongsCount}/${totalSongsCount})...`
+                ? "Oda Hazırlanıyor..."
                 : isDownloadingRemaining
                   ? `🚀 Oyunu Başlat (${readySongsCount}/${totalSongsCount} hazır)`
                   : "🚀 Oyunu Başlat"}

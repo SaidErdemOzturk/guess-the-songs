@@ -13,6 +13,8 @@ export const ENDPOINTS = {
     POOL_STATS: '/api/v1/songs/stats',
     STREAM: (youtubeId: string) =>
       `/api/songs/stream/${encodeURIComponent(youtubeId)}`,
+    SPOTIFY_PLAYLIST: (url: string, region: string = 'tr') =>
+      `/api/songs/spotify-playlist?url=${encodeURIComponent(url)}&region=${encodeURIComponent(region)}`,
   },
 
   // Sanatçılar
@@ -39,6 +41,8 @@ export const ENDPOINTS = {
   // Oda ve Çok Oyunculu Mod (RoomsController)
   ROOMS: {
     GET_ALL: '/api/rooms/getall',
+    MY_ACTIVE: '/api/rooms/my-active',
+    MY_HISTORY: '/api/rooms/my-history',
     GET_BY_CODE: '/api/rooms/getbycode',
     CREATE: '/api/rooms/create',
     UPDATE: '/api/rooms/update',
@@ -50,6 +54,7 @@ export const ENDPOINTS = {
     NEXT_ROUND: '/api/rooms/nextround',
     GET_CURRENT_SONG: '/api/rooms/currentsong',
     KICK: '/api/rooms/kick',
+    LEAVE: '/api/rooms/leave',
   },
 
   // Kimlik Doğrulama ve Kullanıcılar (AuthController & UsersController)

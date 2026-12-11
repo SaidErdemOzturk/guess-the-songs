@@ -4,6 +4,7 @@ import { HomePage } from '@/pages/HomePage/HomePage';
 import { LoadingSpinner } from '@/components/feedback/LoadingSpinner';
 import { useAuth } from '@/features/auth/context/AuthContext';
 import { roomService } from '@/services/api/roomService';
+import { webAudioService } from '@/services/audio/webAudioService';
 import type { User } from '@/types/auth';
 import type { CreateGameSessionRequest } from '@/types/game';
 import type { Room } from '@/types/room';
@@ -33,6 +34,11 @@ const JoinRoomModal = lazy(() =>
 const PlaylistViewer = lazy(() =>
   import('@/components/PlaylistViewer').then((m) => ({ default: m.PlaylistViewer }))
 );
+const MyRoomsModal = lazy(() =>
+  import('@/features/room/components/MyRoomsModal/MyRoomsModal').then((m) => ({
+    default: m.MyRoomsModal,
+  }))
+);
 
 type ViewMode = 'home' | 'game' | 'login' | 'room';
 
@@ -45,6 +51,7 @@ export const AppRouter: React.FC = () => {
   const [isCreateRoomModalOpen, setIsCreateRoomModalOpen] = useState(false);
   const [isJoinRoomModalOpen, setIsJoinRoomModalOpen] = useState(false);
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
+  const [myRoomsModalTab, setMyRoomsModalTab] = useState<'active' | 'history' | null>(null);
   const [isStartingSolo, setIsStartingSolo] = useState(false);
 
   const [sessionParams, setSessionParams] = useState<CreateGameSessionRequest>({
@@ -108,13 +115,28 @@ export const AppRouter: React.FC = () => {
         token
       );
 
-      setActiveRoom(createdRoom);
-      setActiveRoomCode(createdRoom.code);
+      // En az ilk şarkı backend'de inip tarayıcı RAM'ine çekilene kadar bekle
+      const readyRoom =
+        (await roomService.waitForFirstSongReady(createdRoom.code, 18000)) ||
+        createdRoom;
+
+      if (readyRoom.songs && readyRoom.songs.length > 0) {
+        const firstReady =
+          readyRoom.songs.find((s) => s.isAudioReady) || readyRoom.songs[0];
+        if (firstReady) {
+          await webAudioService.prefetchSongToMemory(firstReady);
+        }
+        webAudioService.prefetchSongs(readyRoom.songs);
+      }
+
+      setActiveRoom(readyRoom);
+      setActiveRoomCode(readyRoom.code);
       setSessionParams({
         ...params,
         gameMode,
         songCount,
       });
+      setIsPlaylistModalOpen(false);
       setViewMode('game');
     } catch (err) {
       console.error('[AppRouter] Single player room creation failed:', err);
@@ -238,6 +260,30 @@ export const AppRouter: React.FC = () => {
     setViewMode('game');
   }, []);
 
+  const handleEnterActiveRoom = useCallback((room: Room) => {
+    setActiveRoom(room);
+    setActiveRoomCode(room.code);
+    setSessionParams({
+      region: room.settings?.region || 'tr',
+      genre: room.settings?.genre || 'all',
+      era: room.settings?.era || 'all',
+      guessTimeLimitMinutes: room.guessTimeLimitMinutes || room.settings?.guessTimeLimitMinutes || 1,
+      gameMode: room.settings?.gameMode || 'short',
+      songCount: room.settings?.songCount || (room.settings?.gameMode === 'long' ? 10 : 3),
+      playlistId: room.settings?.playlistId,
+      playlistUrl: room.settings?.playlistUrl,
+    });
+    if (room.status === 'in_game' || room.roomType === 'single') {
+      setViewMode('game');
+    } else {
+      setViewMode('room');
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', room.code);
+      url.searchParams.delete('invite');
+      window.history.replaceState({}, '', `${url.pathname}?${url.searchParams.toString()}`);
+    }
+  }, []);
+
   const getContentMaxWidth = () => {
     switch (viewMode) {
       case 'room':
@@ -258,6 +304,8 @@ export const AppRouter: React.FC = () => {
       onLoginClick={() => setViewMode('login')}
       onCreateRoomClick={handleOpenCreateRoom}
       onPlaylistViewerClick={() => setIsPlaylistModalOpen(true)}
+      onMyActiveRoomsClick={() => setMyRoomsModalTab('active')}
+      onMyHistoryClick={() => setMyRoomsModalTab('history')}
       maxWidth={getContentMaxWidth()}
       justifyContent={viewMode === 'login' ? 'center' : 'flex-start'}
     >
@@ -325,6 +373,16 @@ export const AppRouter: React.FC = () => {
           />
         )}
 
+        {/* Aktif Odalarım & Karşılaşma Geçmişim Modalı */}
+        {myRoomsModalTab && (
+          <MyRoomsModal
+            isOpen={Boolean(myRoomsModalTab)}
+            initialTab={myRoomsModalTab}
+            onClose={() => setMyRoomsModalTab(null)}
+            onEnterRoom={handleEnterActiveRoom}
+          />
+        )}
+
         {/* Odaya Katılma Modalı */}
         {isJoinRoomModalOpen && (
           <JoinRoomModal
@@ -347,17 +405,28 @@ export const AppRouter: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '1rem',
+              padding: '2rem 1rem',
+              overflow: 'hidden',
             }}
             onClick={(e) => {
               if (e.target === e.currentTarget) setIsPlaylistModalOpen(false);
             }}
           >
-            <div style={{ width: '100%', maxWidth: '46rem' }}>
+            <div
+              style={{
+                width: '100%',
+                maxWidth: '46rem',
+                maxHeight: 'calc(100vh - 4rem)',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
               <PlaylistViewer
-                onClose={() => setIsPlaylistModalOpen(false)}
-                onStartGame={(params) => {
-                  setIsPlaylistModalOpen(false);
+                onClose={() => {
+                  if (!isStartingSolo) setIsPlaylistModalOpen(false);
+                }}
+                isStartingGame={isStartingSolo}
+                onStartGame={async (params) => {
                   if (activeRoomCode) {
                     setActiveRoomCode(null);
                     const url = new URL(window.location.href);
@@ -365,7 +434,7 @@ export const AppRouter: React.FC = () => {
                     url.searchParams.delete('invite');
                     window.history.replaceState({}, '', url.pathname);
                   }
-                  handleStartGame(params);
+                  await handleStartGame(params);
                 }}
               />
             </div>

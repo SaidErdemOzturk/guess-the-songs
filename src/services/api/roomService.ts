@@ -688,7 +688,7 @@ export const roomService = {
                   p.lastGuessedRound = undefined;
                   p.lastGuessedSongId = undefined;
                 });
-              } else if (newStatus === 'waiting' || newStatus === 'finished') {
+              } else if (newStatus === 'waiting') {
                 current.currentSong = null;
                 current.currentRound = 1;
                 current.currentRoundStartedAt = undefined;
@@ -699,6 +699,9 @@ export const roomService = {
                   p.lastGuessedRound = undefined;
                   p.lastGuessedSongId = undefined;
                 });
+              } else if (newStatus === 'finished') {
+                current.currentRoundStartedAt = undefined;
+                current.currentRoundEndsAt = undefined;
               }
               rooms[cleanCode] = current;
               storage.set(ROOMS_STORAGE_KEY, rooms);
@@ -1081,6 +1084,68 @@ export const roomService = {
   },
 
   /**
+   * Backend'de oda şarkılarından en az ilki (readySongsCount >= 1) inene kadar bekler.
+   * WebSocket ROOM_UPDATED + 800ms fallback polling ile çalışır.
+   */
+  async waitForFirstSongReady(roomCode: string, timeoutMs = 15000): Promise<Room | null> {
+    const cleanCode = roomCode.toUpperCase().trim();
+    const isReady = (r: Room | null | undefined): boolean => {
+      if (!r) return false;
+      const readyCount =
+        r.readySongsCount ?? (r.songs ? r.songs.filter((s) => s.isAudioReady).length : 0);
+      return (
+        readyCount >= 1 ||
+        r.songsPreparationStatus === 'ready' ||
+        r.songsPreparationStatus === 'failed'
+      );
+    };
+
+    const cached = this.getStoredRooms()[cleanCode];
+    if (isReady(cached)) {
+      return cached;
+    }
+
+    return new Promise<Room | null>((resolve) => {
+      let settled = false;
+      let latest: Room | null = cached || null;
+
+      const finish = (roomResult: Room | null) => {
+        if (settled) return;
+        settled = true;
+        clearInterval(pollId);
+        clearTimeout(timeoutId);
+        unsubscribe();
+        resolve(roomResult);
+      };
+
+      const unsubscribe = this.subscribeToRoom(cleanCode, (updated) => {
+        latest = updated;
+        if (isReady(updated)) {
+          finish(updated);
+        }
+      });
+
+      const pollId = setInterval(async () => {
+        try {
+          const fresh = await this.getRoomByCode(cleanCode);
+          if (fresh) {
+            latest = fresh;
+            if (isReady(fresh)) {
+              finish(fresh);
+            }
+          }
+        } catch {
+          // ignore transient poll error
+        }
+      }, 800);
+
+      const timeoutId = setTimeout(() => {
+        finish(latest);
+      }, timeoutMs);
+    });
+  },
+
+  /**
    * Odayı bir sonraki raunda geçirir (önceden indirilen oda şarkı listesindeki sonraki parça).
    * Backend POST /api/rooms/nextround
    */
@@ -1325,6 +1390,73 @@ export const roomService = {
     broadcastRoomLocally(fallbackUpdated);
     this.notifySubscribers(cleanCode, fallbackUpdated);
     return fallbackUpdated;
+  },
+
+  /**
+   * Kullanıcının aktif (waiting / in_game) odalarını getirir (GET /api/rooms/my-active)
+   */
+  async getMyActiveRooms(userId: string): Promise<Room[]> {
+    if (!userId) return [];
+    try {
+      const response = await apiClient.get<Room[] | { success: boolean; data: Room[] }>(
+        ENDPOINTS.ROOMS.MY_ACTIVE,
+        { params: { userId } }
+      );
+      const list = unwrapData<unknown[]>(response);
+      if (Array.isArray(list)) {
+        return list
+          .map((item) => normalizeRoom(item))
+          .filter((r): r is Room => Boolean(r));
+      }
+    } catch (err) {
+      console.warn('[roomService] getMyActiveRooms failed:', err);
+    }
+    return [];
+  },
+
+  /**
+   * Kullanıcının tamamladığı (finished) karşılaşma geçmişini getirir (GET /api/rooms/my-history)
+   */
+  async getMyMatchHistory(userId: string, limit = 50): Promise<Room[]> {
+    if (!userId) return [];
+    try {
+      const response = await apiClient.get<Room[] | { success: boolean; data: Room[] }>(
+        ENDPOINTS.ROOMS.MY_HISTORY,
+        { params: { userId, limit } }
+      );
+      const list = unwrapData<unknown[]>(response);
+      if (Array.isArray(list)) {
+        return list
+          .map((item) => normalizeRoom(item))
+          .filter((r): r is Room => Boolean(r));
+      }
+    } catch (err) {
+      console.warn('[roomService] getMyMatchHistory failed:', err);
+    }
+    return [];
+  },
+
+  /**
+   * Aktif bir odadan ayrılır (POST /api/rooms/leave)
+   */
+  async leaveRoom(roomCode: string, userId: string): Promise<boolean> {
+    if (!roomCode || !userId) return false;
+    const cleanCode = roomCode.toUpperCase().trim();
+    try {
+      await apiClient.post(ENDPOINTS.ROOMS.LEAVE, {
+        roomCode: cleanCode,
+        userId,
+      });
+    } catch (err) {
+      console.warn('[roomService] leaveRoom failed:', err);
+    }
+
+    const rooms = this.getStoredRooms();
+    if (rooms[cleanCode]) {
+      delete rooms[cleanCode];
+      storage.set(ROOMS_STORAGE_KEY, rooms);
+    }
+    return true;
   },
 
   /**
@@ -1722,16 +1854,8 @@ export const roomService = {
           p.lastGuessedSongId = undefined;
         });
       } else if (status === 'finished') {
-        current.currentSong = null;
-        current.currentRound = 1;
         current.currentRoundStartedAt = undefined;
         current.currentRoundEndsAt = undefined;
-        current.participants.forEach((p) => {
-          p.lastPointsEarned = undefined;
-          p.lastGuessDuration = undefined;
-          p.lastGuessedRound = undefined;
-          p.lastGuessedSongId = undefined;
-        });
       }
       rooms[cleanCode] = current;
       storage.set(ROOMS_STORAGE_KEY, rooms);

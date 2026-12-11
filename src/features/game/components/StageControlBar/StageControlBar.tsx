@@ -16,6 +16,7 @@ interface StageControlBarProps {
   score?: number;
   potentialPoints?: number;
   lastEarnedPoints?: number | null;
+  songDifficulty?: string;
   roundCountdownSeconds?: number;
   showChangeMode?: boolean;
   onBackHome?: () => void;
@@ -38,6 +39,7 @@ export const StageControlBar: React.FC<StageControlBarProps> = ({
   score = 0,
   potentialPoints = 800,
   lastEarnedPoints = null,
+  songDifficulty,
   roundCountdownSeconds,
   showChangeMode = true,
   onBackHome,
@@ -77,6 +79,38 @@ export const StageControlBar: React.FC<StageControlBarProps> = ({
       : 0;
 
   const showPlayhead = !isSongRevealed && (isPlaying || playbackSeconds > 0);
+
+  const difficultyMeta = (() => {
+    const d = (songDifficulty || '').toLowerCase();
+    if (d === 'medium') {
+      return {
+        label: 'Orta',
+        color: '#fbbf24',
+        border: 'rgba(245, 158, 11, 0.5)',
+        bg: 'rgba(245, 158, 11, 0.14)',
+        dot: '#fbbf24',
+      };
+    }
+    if (d === 'hard' || d === 'expert' || d === 'impossible') {
+      return {
+        label: 'Zor',
+        color: '#f87171',
+        border: 'rgba(239, 68, 68, 0.5)',
+        bg: 'rgba(239, 68, 68, 0.14)',
+        dot: '#ef4444',
+      };
+    }
+    if (d === 'easy') {
+      return {
+        label: 'Kolay',
+        color: '#34d399',
+        border: 'rgba(16, 185, 129, 0.5)',
+        bg: 'rgba(16, 185, 129, 0.14)',
+        dot: '#10b981',
+      };
+    }
+    return null;
+  })();
 
   return (
     <div
@@ -208,6 +242,37 @@ export const StageControlBar: React.FC<StageControlBarProps> = ({
               {score.toLocaleString()}
             </span>
           </div>
+
+          {/* Şarkı Zorluk Seviyesi Rozeti (Kazanılacak puandan önce) */}
+          {difficultyMeta && (
+            <div
+              id="badge-song-difficulty"
+              title={`Şarkı zorluk seviyesi: ${difficultyMeta.label}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.375rem 0.875rem',
+                borderRadius: '9999px',
+                backgroundColor: difficultyMeta.bg,
+                backdropFilter: 'blur(8px)',
+                border: `1px solid ${difficultyMeta.border}`,
+                fontSize: '0.75rem',
+                fontWeight: 700,
+                color: difficultyMeta.color,
+              }}
+            >
+              <span
+                style={{
+                  width: '0.45rem',
+                  height: '0.45rem',
+                  borderRadius: '9999px',
+                  backgroundColor: difficultyMeta.dot,
+                }}
+              />
+              <span>{difficultyMeta.label}</span>
+            </div>
+          )}
 
           {/* Şarkıyı Bilince Kazanılacak Puan */}
           <div

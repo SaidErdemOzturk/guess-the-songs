@@ -7,6 +7,8 @@ interface HeaderProps {
   onLoginClick?: () => void;
   onCreateRoomClick?: () => void;
   onPlaylistViewerClick?: () => void;
+  onMyActiveRoomsClick?: () => void;
+  onMyHistoryClick?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -14,6 +16,8 @@ export const Header: React.FC<HeaderProps> = ({
   onLoginClick,
   onCreateRoomClick,
   onPlaylistViewerClick,
+  onMyActiveRoomsClick,
+  onMyHistoryClick,
 }) => {
   const { user, isAuthenticated, isGuest, logout } = useAuth();
 
@@ -26,7 +30,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               className={styles.playlistBtn}
               onClick={onPlaylistViewerClick}
-              title="YouTube Çalma Listesi Çekici"
+              title="Çalma Listesi Çekici (YouTube & Spotify)"
             >
               <span>🎵</span>
               <span>Playlist Çekici</span>
@@ -35,6 +39,28 @@ export const Header: React.FC<HeaderProps> = ({
 
           {isAuthenticated && user ? (
             <>
+              {onMyActiveRoomsClick && (
+                <button
+                  type="button"
+                  className={styles.playlistBtn}
+                  onClick={onMyActiveRoomsClick}
+                  title="Aktif Odalarım"
+                >
+                  <span>🟢</span>
+                  <span>Aktif Odalarım</span>
+                </button>
+              )}
+              {onMyHistoryClick && (
+                <button
+                  type="button"
+                  className={styles.playlistBtn}
+                  onClick={onMyHistoryClick}
+                  title="Karşılaşma Geçmişim"
+                >
+                  <span>🏆</span>
+                  <span>Geçmişim</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={styles.createRoomBtn}
